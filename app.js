@@ -2,7 +2,8 @@
 const $ = s => document.querySelector(s);
 let AUTH = {};               // { access_token } 或 { dev_key }
 let IDX = [], FORMS = {};    // 目錄清單、已載入的生產形式
-let S = { view: 'cars', cc: '全部', car: null, code: null, year: null, form: null, fig: null, q: '' };
+let S = { view: 'cars', cc: '全部', car: null, code: null, year: null, form: null, ck: 'A', fig: null, q: '' };
+const PH = {};               // 車色照片簽名網址
 let me = null, lastOrder = null;
 const cart = new Map();      // key: form|pn|fig|ref
 
@@ -45,6 +46,19 @@ async function getForm(id) {
   return FORMS[id];
 }
 const meta = id => IDX.find(f => f.id === id);
+const colorOf = (m, k) => (m.colors || []).find(c => c.k === k) || { k: 'A', color: m.color || '未標顏色', img: '' };
+// 車色照片：先放示意圖，拿到簽名網址後換成真的照片
+async function photos(names) {
+  const need = [...new Set(names.filter(n => n && !PH[n]))];
+  for (let i = 0; i < need.length; i += 30) {
+    try { const r = await api({ action: 'photos', names: need.slice(i, i + 30), ...AUTH }); Object.assign(PH, r.urls); } catch (e) {}
+  }
+  document.querySelectorAll('[data-ph]').forEach(el => {
+    const u = PH[el.dataset.ph];
+    if (u && /^https:\/\//.test(u)) el.outerHTML = `<img src="${esc(u)}" alt="車色照片" crossorigin="anonymous" style="width:100%;aspect-ratio:16/10;object-fit:contain;background:#fff;border-radius:10px;display:block">`;
+  });
+}
+const photoBox = (c, w) => `<span data-ph="${esc(c.img)}" style="display:block">${bike(colHex(c.color), w)}</span>`;
 
 // ---------- 畫面 ----------
 function go(v, o = {}) { Object.assign(S, o, { view: v }); render(); scrollTo(0, 0); }
@@ -52,7 +66,7 @@ function crumb() {
   const c = [['選車款', () => go('cars', { car: null, code: null, form: null, fig: null })]];
   if (S.car) c.push([S.car, () => go('models', { code: null, form: null, fig: null })]);
   if (S.code) c.push([S.code + ' ' + S.year, () => go('colors', { form: null, fig: null })]);
-  if (S.form) { const f = meta(S.form); c.push([(f.color || '未標顏色') + ' ' + f.id, () => go('catalog', { fig: null })]); }
+  if (S.form) { const f = meta(S.form); c.push([colorOf(f, S.ck).color + ' ' + f.id, () => go('catalog', { fig: null })]); }
   if (S.fig && S.view === 'fig') c.push(['圖 ' + S.fig, () => {}]);
   if (S.view === 'done') { $('#crumb').innerHTML = ''; return; }
   $('#crumb').innerHTML = c.map((x, i) => `<button data-c="${i}">${esc(x[0])}</button>`).join('<span>›</span>');
@@ -84,13 +98,15 @@ async function render() {
   }
   if (v === 'colors') {
     const fs = IDX.filter(f => f.car === S.car && f.code === S.code && f.year === S.year), f0 = fs[0];
-    a.innerHTML = `<div class="spec"><div class="info"><h2>${esc(S.car)}</h2><dl>
+    const cards = fs.flatMap(f => (f.colors && f.colors.length ? f.colors : [colorOf(f, 'A')]).map(c => ({ f, c })));
+    a.innerHTML = `<div class="spec"><div class="info"><h2>${esc(f0.full || S.car)}</h2><dl>
       <dt>機種碼</dt><dd class="num">${esc(S.code)}</dd><dt>生產形式</dt><dd class="num">${fs.map(f => esc(f.id)).join('、')}</dd>
-      <dt>年度</dt><dd>${esc(S.year)}</dd><dt>CC 數</dt><dd>${f0.cc} cc</dd><dt>起始引擎號碼</dt><dd style="color:var(--mut)">待補</dd><dt>目錄號碼</dt><dd class="num">${esc(f0.cat)}</dd></dl></div>
-      <div><h1>選車色</h1><p class="lead">外殼件依顏色不同，請點要修的那台車的顏色，進去後帶出的就是該色料號。</p>
-      <div class="colors">${fs.map(f => `<button class="ccard" data-f="${esc(f.id)}">${bike(colHex(f.color))}<b>${esc(f.color || '未標顏色')}</b><small class="num">${esc(f.ccode)}・${esc(f.id)}</small></button>`).join('')}</div>
-      <p class="ph">車色照片為示意圖，之後換成原廠車色照片。</p></div></div>`;
-    a.querySelectorAll('[data-f]').forEach(b => b.onclick = () => go('catalog', { form: b.dataset.f, fig: null, q: '' }));
+      <dt>年度</dt><dd>${esc(f0.ym ? f0.ym.slice(0, 4) + '/' + f0.ym.slice(4) : S.year)}</dd><dt>CC 數</dt><dd>${f0.cc} cc</dd>
+      <dt>起始引擎號碼</dt><dd class="num">${fs.map(f => esc(f.engine || '待補')).filter((x, i, a) => a.indexOf(x) === i).join('、')}</dd><dt>目錄號碼</dt><dd class="num">${esc(f0.cat)}</dd></dl></div>
+      <div><h1>選車色</h1><p class="lead">外殼件依顏色不同，請點要修的那台車的顏色。</p>
+      <div class="colors">${cards.map(({ f, c }) => `<button class="ccard" data-f="${esc(f.id)}" data-k="${esc(c.k)}">${photoBox(c)}<b>${esc(c.color)}</b><small class="num">${esc(f.id)}・${esc(c.k)} 色</small></button>`).join('')}</div></div></div>`;
+    a.querySelectorAll('[data-f]').forEach(b => b.onclick = () => go('catalog', { form: b.dataset.f, ck: b.dataset.k, fig: null, q: '' }));
+    photos(cards.map(x => x.c.img));
     return;
   }
   const m = S.form && meta(S.form);
@@ -99,7 +115,9 @@ async function render() {
   catch (e) { a.innerHTML = '<p class="empty">料號資料載入失敗，請返回再試一次。</p>'; return; }
   const N = i => f.names[i];
   if (v === 'catalog') {
-    a.innerHTML = `<h1>${esc(m.car)} ${esc(m.code)}　<span>${esc(m.color)}</span></h1>
+    const cc = colorOf(m, S.ck);
+    a.innerHTML = `<h1>${esc(m.car)} ${esc(m.code)}　<span>${esc(cc.color)}</span></h1>
+      ${cc.k !== 'A' ? `<p class="note">這個顏色的外殼件料號還在整理中，目前列的是原廠 A 色（${esc(colorOf(m, 'A').color)}）的料號。叫外殼件時請在備註寫「${esc(cc.color)}」，我們會幫您核對。</p>` : ''}
       <p class="lead">點左邊圖號或右邊分解圖進去勾選材料；也可以直接搜尋料號、原廠品名或俗稱（例如：培林、普利、大燈）。</p>
       <div class="cat"><nav class="figs">${f.figs.map(g => `<button data-g="${g.no}"><span class="num">${g.no}</span>${esc(g.name)}</button>`).join('')}</nav>
       <div><form class="search" id="sf"><input id="q" placeholder="搜尋料號、品名或俗稱" value="${esc(S.q)}" aria-label="搜尋"><button class="btn">搜尋</button></form><div id="res"></div></div></div>`;
@@ -110,7 +128,7 @@ async function render() {
   }
   if (v === 'fig') {
     const g = f.figs.find(x => x.no === S.fig), i = f.figs.indexOf(g);
-    a.innerHTML = `<h1><span class="num" style="color:var(--acc)">${g.no}</span> ${esc(g.name)}</h1><p class="lead">${esc(m.car)} ${esc(m.code)}・${esc(m.color)}・${esc(m.id)}</p>
+    a.innerHTML = `<h1><span class="num" style="color:var(--acc)">${g.no}</span> ${esc(g.name)}</h1><p class="lead">${esc(m.car)} ${esc(m.code)}・${esc(colorOf(m, S.ck).color)}・${esc(m.id)}</p>
       <div class="big">${figSvg(+g.no, g.name)}<div>${table(f, m, g.p.map(p => [g, p]))}
       <div class="acts"><button class="btn" id="prev">上一張圖</button><button class="btn" id="next">下一張圖</button></div></div></div>`;
     $('#prev').disabled = i < 1; $('#next').disabled = i >= f.figs.length - 1;
@@ -136,7 +154,7 @@ function showRes(f, m) {
 function table(f, m, rows, showFig) {
   const N = i => f.names[i];
   return `<table><thead><tr><th></th><th>號</th><th>料號</th><th>品名（俗稱／原廠）</th>${showFig ? '<th class="hide-s">圖</th>' : ''}<th class="hide-s">用量</th><th>數量</th></tr></thead><tbody>
-  ${rows.map(([g, p]) => { const k = m.id + '|' + p[1] + '|' + g.no + '|' + p[0], it = cart.get(k); return `<tr class="${it ? 'sel' : ''}" data-k="${esc(k)}"><td><input type="checkbox" class="chk" ${it ? 'checked' : ''} aria-label="勾選 ${esc(p[1])}"></td><td>${esc(p[0])}</td><td class="pn">${esc(p[1])}</td>
+  ${rows.map(([g, p]) => { const k = m.id + ':' + S.ck + '|' + p[1] + '|' + g.no + '|' + p[0], it = cart.get(k); return `<tr class="${it ? 'sel' : ''}" data-k="${esc(k)}"><td><input type="checkbox" class="chk" ${it ? 'checked' : ''} aria-label="勾選 ${esc(p[1])}"></td><td>${esc(p[0])}</td><td class="pn">${esc(p[1])}</td>
   <td><span class="alias">${esc(N(p[3]))}</span>${p[5] ? '<span class="tag">此顏色專用</span>' : ''}${N(p[3]) !== N(p[2]) ? `<div class="orig">原廠：${esc(N(p[2]))}</div>` : ''}</td>${showFig ? `<td class="hide-s">${g.no} ${esc(g.name)}</td>` : ''}<td class="hide-s">${esc(p[4])}</td>
   <td><input class="qty" type="number" min="1" inputmode="numeric" value="${it ? it.qty : 1}" aria-label="數量"></td></tr>`; }).join('')}</tbody></table>`;
 }
@@ -145,7 +163,7 @@ function bindTable(f, m) {
     const k = tr.dataset.k, [, pn, gno, ref] = k.split('|'), c = tr.querySelector('.chk'), q = tr.querySelector('.qty');
     const g = f.figs.find(x => x.no === gno), p = g.p.find(x => x[1] === pn && x[0] === ref);
     const set = () => {
-      if (c.checked) cart.set(k, { form: m.id, fig: g.no, figName: g.name, ref, pn, name: f.names[p[2]], alias: f.names[p[3]], qty: Math.max(1, +q.value || 1) });
+      if (c.checked) cart.set(k, { form: m.id, ck: S.ck, fig: g.no, figName: g.name, ref, pn, name: f.names[p[2]], alias: f.names[p[3]], qty: Math.max(1, +q.value || 1) });
       else cart.delete(k);
       tr.classList.toggle('sel', c.checked); $('#cnt').textContent = cart.size; $('#bar').hidden = !cart.size;
     };
@@ -157,8 +175,9 @@ function bindTable(f, m) {
 function groups() {
   const mp = new Map();
   for (const it of cart.values()) {
-    if (!mp.has(it.form)) { const f = meta(it.form); mp.set(it.form, { id: f.id, car: f.car, code: f.code, year: f.year, color: f.color || '未標顏色', ccode: f.ccode, items: [] }); }
-    mp.get(it.form).items.push(it);
+    const gk = it.form + ':' + it.ck;
+    if (!mp.has(gk)) { const f = meta(it.form), c = colorOf(f, it.ck); mp.set(gk, { id: f.id, car: f.car, code: f.code, year: f.year, color: c.color, ck: c.k, ccode: c.k === 'A' ? (f.ccode || '') : '', img: c.img, items: [] }); }
+    mp.get(gk).items.push(it);
   }
   const out = [...mp.values()];
   out.forEach(g => { const u = new Map(); g.items.forEach(i => { const x = u.get(i.pn); if (x) x.qty += i.qty; else u.set(i.pn, { ...i }); }); g.items = [...u.values()]; });
@@ -169,14 +188,14 @@ function review() {
   $('#dlg').innerHTML = `<div class="dlg"><div class="box" role="dialog" aria-label="確認叫料單"><h2>確認叫料單</h2>
     <p class="lead" style="margin:0">請先核對車型與顏色，避免叫錯外殼件。</p>
     ${gs.map(g => `<div class="confirm"><b>${esc(g.car)} ${esc(g.code)}・${esc(g.color)}</b><span class="num">${esc(g.id)}・${esc(g.year)} 年式・共 ${g.items.length} 項</span>
-    <table style="margin-top:8px"><tbody>${g.items.map(i => `<tr><td class="pn">${esc(i.pn)}</td><td>${esc(i.alias)}</td><td class="num" style="font-size:18px;text-align:right">× ${i.qty}</td><td><button class="btn" data-rm="${esc(g.id + '|' + i.pn)}" style="min-height:36px">移除</button></td></tr>`).join('')}</tbody></table></div>`).join('')}
+    <table style="margin-top:8px"><tbody>${g.items.map(i => `<tr><td class="pn">${esc(i.pn)}</td><td>${esc(i.alias)}</td><td class="num" style="font-size:18px;text-align:right">× ${i.qty}</td><td><button class="btn" data-rm="${esc(g.id + '|' + i.pn + '|' + g.ccode.slice(-1))}" style="min-height:36px">移除</button></td></tr>`).join('')}</tbody></table></div>`).join('')}
     <label>備註（車牌、取貨方式等）<textarea id="note" maxlength="200" placeholder="例如：ABC-1234，明天下午自取"></textarea></label>
     <p class="note" id="sendmsg" hidden></p>
     <div class="acts"><button class="btn" id="x">繼續選材料</button><button class="btn pri" id="ok">確認送出</button></div></div></div>`;
   $('#x').onclick = () => $('#dlg').innerHTML = '';
   $('#dlg').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
-    const [fid, pn] = b.dataset.rm.split('|');
-    for (const [k, v] of cart) if (v.form === fid && v.pn === pn) cart.delete(k);
+    const [fid, pn, ck] = b.dataset.rm.split('|');
+    for (const [k, v] of cart) if (v.form === fid && v.pn === pn && v.ck === ck) cart.delete(k);
     if (!cart.size) { $('#dlg').innerHTML = ''; render(); } else review();
   });
   $('#ok').onclick = () => submit(gs);
@@ -184,9 +203,9 @@ function review() {
 function slip(o) {
   return `<div id="slip"><div class="hd"><div><h3>材料叫料單</h3><div>${esc(o.time)}</div></div><div style="text-align:right">${esc(o.shop)}<br>${esc(o.line)}</div></div>
   <div id="vehs"><div style="font-weight:700;margin-bottom:6px">請先核對車型與顏色</div>
-  ${o.groups.map(g => `<div class="veh">${bike(colHex(g.color), 150)}<div><b>${esc(g.car)}　${esc(g.color)}</b>機種碼 ${esc(g.code)}・生產形式 ${esc(g.id)}・${esc(g.year)} 年式・色碼 ${esc(g.ccode)}<br>共 ${g.items.length} 項</div></div>`).join('')}</div>
+  ${o.groups.map(g => `<div class="veh">${PH[g.img] && /^https:\/\//.test(PH[g.img]) ? `<img src="${esc(PH[g.img])}" crossorigin="anonymous" alt="" style="width:170px;flex:none;border-radius:6px;background:#fff">` : bike(colHex(g.color), 150)}<div><b>${esc(g.car)}　${esc(g.color)}</b>機種碼 ${esc(g.code)}・生產形式 ${esc(g.id)}・${esc(g.year)} 年式・${esc(g.ccode ? '色碼 ' + g.ccode : '色別 ' + g.ck)}<br>共 ${g.items.length} 項</div></div>`).join('')}</div>
   ${o.note ? `<div style="margin:10px 0"><b>備註：</b>${esc(o.note)}</div>` : ''}
-  <div class="url"><b>暫存網址</b>（保留 30 天，打開即可看料號叫料）<br><span id="slipurl">送出後產生</span></div>
+  <div class="url"><b>暫存網址</b>（保留 30 天，打開即可看料號叫料）<br>${esc(o.url)}</div>
   ${o.groups.map(g => `<div style="font-weight:700;margin:14px 0 4px">${esc(g.car)} ${esc(g.code)}・${esc(g.color)}</div><table><thead><tr><th>#</th><th>料號</th><th>俗稱</th><th>原廠品名</th><th>圖號</th><th style="text-align:right">數量</th></tr></thead><tbody>
   ${g.items.map((i, n) => `<tr><td>${n + 1}</td><td style="font-family:'Barlow Condensed',sans-serif;font-size:15px;white-space:nowrap">${esc(i.pn)}</td><td>${esc(i.alias)}</td><td>${esc(i.name)}</td><td>${esc(i.fig)} ${esc(i.figName)}</td><td style="text-align:right;font-weight:700">${i.qty}</td></tr>`).join('')}</tbody></table>`).join('')}
   <div style="margin-top:24px;font-size:11px;color:#777">本叫料單不含價格，價格以本公司實際報價為準。金旺昇車業有限公司為山葉機車授權經銷商，本系統僅供合作車行使用。</div></div>`;
@@ -202,17 +221,31 @@ async function renderPdf() {
   }
   return pdf.output('datauristring').split(',')[1];
 }
+// LINE 卡片最上面的車色照片（轉成 JPEG，LINE 不吃 webp）
+function heroJpg(im) {
+  try {
+    if (!im || !im.naturalWidth) return '';
+    const W = 800, H = 500, cv = document.createElement('canvas'), x = cv.getContext('2d');
+    cv.width = W; cv.height = H; x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    const k = Math.min(W / im.naturalWidth, H / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
+    x.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
+    return cv.toDataURL('image/jpeg', .85).split(',')[1];
+  } catch { return ''; }
+}
 async function submit(gs) {
   const msg = $('#sendmsg'), ok = $('#ok'); msg.hidden = false; ok.disabled = true;
   const d = new Date(), z = n => String(n).padStart(2, '0');
-  const o = { shop: me.shop_name, line: me.line_name, time: `${d.getFullYear()}/${z(d.getMonth() + 1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`, note: $('#note').value.trim(), groups: gs };
+  const oid = crypto.randomUUID();
+  const o = { id: oid, url: new URL('order.html?id=' + oid, location.href.split('#')[0].split('?')[0]).href, shop: me.shop_name, line: me.line_name, time: `${d.getFullYear()}/${z(d.getMonth() + 1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`, note: $('#note').value.trim(), groups: gs };
   try {
     msg.textContent = '產生叫料單 PDF…';
+    await photos(gs.map(g => g.img));
     $('#slipbox').innerHTML = slip(o);
-    const img = (await html2canvas($('#vehs'), { scale: 2, backgroundColor: '#fff' })).toDataURL('image/jpeg', .85).split(',')[1];
+    await Promise.all([...document.querySelectorAll('#slipbox img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+    const hero = heroJpg(document.querySelector('#vehs img'));
     const pdf = await renderPdf();
     msg.textContent = '傳送中…';
-    const r = await api({ action: 'submit', ...AUTH, note: o.note, groups: gs.map(g => ({ ...g, items: g.items.map(i => ({ pn: i.pn, qty: i.qty, name: i.name, alias: i.alias, fig: i.fig, figName: i.figName })) })), pdf_b64: pdf, img_b64: img });
+    const r = await api({ action: 'submit', id: oid, ...AUTH, note: o.note, groups: gs.map(({ img: _i, ...g }) => ({ ...g, items: g.items.map(i => ({ pn: i.pn, qty: i.qty, name: i.name, alias: i.alias, fig: i.fig, figName: i.figName })) })), pdf_b64: pdf, hero_b64: hero });
     lastOrder = { ...o, ...r }; cart.clear(); $('#dlg').innerHTML = ''; go('done');
   } catch (e) { msg.textContent = '送出失敗，請再按一次確認送出。（' + (e.code || e.message) + '）'; ok.disabled = false; }
 }
