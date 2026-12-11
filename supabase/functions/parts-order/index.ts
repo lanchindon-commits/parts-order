@@ -124,7 +124,7 @@ function cleanGroups(v: unknown) {
       it.push({ pn, qty, name: str(i?.name, 60), alias: str(i?.alias, 60), fig: str(i?.fig, 4), figName: str(i?.figName, 40) });
     }
     if (!it.length) continue;
-    out.push({ id: str(g?.id, 10), car: str(g?.car, 30), code: str(g?.code, 20), year: str(g?.year, 6), color: str(g?.color, 20), ck: /^[A-Z]$/.test(String(g?.ck)) ? String(g.ck) : "", ccode: str(g?.ccode, 20), items: it });
+    out.push({ id: str(g?.id, 10), car: str(g?.car, 30), code: str(g?.code, 20), year: str(g?.year, 6), color: str(g?.color, 20), ck: /^[A-Z]$/.test(String(g?.ck)) ? String(g.ck) : "", img: /^[A-Za-z0-9_-]{1,40}$/.test(String(g?.img)) ? String(g.img) : "", photo: "", ccode: str(g?.ccode, 20), items: it });
   }
   return out.length ? out : null;
 }
@@ -216,7 +216,8 @@ Deno.serve(async (req: Request) => {
       const groups = cleanGroups(body.groups);
       if (!groups) return json({ error: "items" }, 400);
       const note = str(body.note, 200);
-      const pdf = str(body.pdf_b64, 15_000_000), hero = str(body.hero_b64, 2_000_000);
+      const pdf = str(body.pdf_b64, 15_000_000);
+      const pics = (body.photos_b64 && typeof body.photos_b64 === "object") ? body.photos_b64 as Record<string, unknown> : {};
       const d = new Date(Date.now() + 8 * 3600_000), z = (n: number) => String(n).padStart(2, "0");
       const order_no = `${d.getUTCFullYear()}${z(d.getUTCMonth() + 1)}${z(d.getUTCDate())}-${z(d.getUTCHours())}${z(d.getUTCMinutes())}${z(d.getUTCSeconds())}`;
       const item_count = groups.reduce((a, g) => a + g.items.length, 0);
@@ -228,8 +229,19 @@ Deno.serve(async (req: Request) => {
       const id = ins[0].id;
       let pdfUrl = "", imgUrl = "";
       if (pdf) pdfUrl = await upload(`${id}/order_${order_no}.pdf`, b64(pdf), "application/pdf");
-      if (hero) { try { imgUrl = await upload(`${id}/car.jpg`, b64(hero), "image/jpeg"); } catch (e) { console.error("hero", e); } }
-      await rest(`parts_shop_orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ pdf_path: pdfUrl || null, img_path: imgUrl || null }) });
+      // 每台車的車色照片（網站轉好的 JPEG）存到這張單的資料夾，給 LINE 卡片和暫存網址用
+      const done: Record<string, string> = {};
+      for (const g of groups) {
+        if (!g.img) continue;
+        if (!(g.img in done)) {
+          const j = str(pics[g.img], 1_500_000);
+          done[g.img] = "";
+          if (j) { try { done[g.img] = await upload(`${id}/car_${g.img}.jpg`, b64(j), "image/jpeg"); } catch (e) { console.error("photo", e); } }
+        }
+        g.photo = done[g.img];
+      }
+      imgUrl = groups.find((g) => g.photo)?.photo ?? "";
+      await rest(`parts_shop_orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ pdf_path: pdfUrl || null, img_path: imgUrl || null, groups }) });
 
       const orderUrl = `${SITE}order.html?id=${id}`;
       const rows = [row("車行", shop.shop_name), row("項數", `${item_count} 項`), row("單號", order_no)];

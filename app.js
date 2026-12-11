@@ -58,6 +58,18 @@ async function photos(names) {
     if (u && /^https:\/\//.test(u)) el.outerHTML = `<img src="${esc(u)}" alt="車色照片" crossorigin="anonymous" style="width:100%;aspect-ratio:16/10;object-fit:contain;background:#fff;border-radius:10px;display:block">`;
   });
 }
+const firstColor = fs => { for (const f of fs) for (const c of f.colors || []) if (c.img) return c; return colorOf(fs[0], 'A'); };
+const nColors = fs => fs.reduce((n, f) => n + Math.max(1, (f.colors || []).length), 0);
+// 照片轉成 data URL（PDF、LINE 卡片才畫得出來）
+const PHD = {};
+async function photoData(name) {
+  if (!name || PHD[name] || !PH[name]) return PHD[name] || '';
+  try {
+    const b = await (await fetch(PH[name], { cache: 'no-store' })).blob();
+    PHD[name] = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
+  } catch (e) { PHD[name] = ''; }
+  return PHD[name];
+}
 const photoBox = (c, w) => `<span data-ph="${esc(c.img)}" style="display:block">${bike(colHex(c.color), w)}</span>`;
 
 // ---------- 畫面 ----------
@@ -92,8 +104,9 @@ async function render() {
     const g = {}; IDX.filter(f => f.car === S.car).forEach(f => { (g[f.code + '|' + f.year] ??= []).push(f); });
     const keys = Object.keys(g).sort((x, y) => y.split('|')[1] - x.split('|')[1] || x.localeCompare(y));
     a.innerHTML = `<h1>${esc(S.car)}：選年份型號</h1><p class="lead">機種碼與年式可對照行照或車架上的標示。</p>
-      ${keys.map(k => { const [c, y] = k.split('|'); return `<button class="row" data-k="${esc(k)}"><span><b class="num" style="font-size:22px">${esc(c)}</b>　${esc(y)} 年式</span><span style="display:flex;gap:6px">${g[k].map(f => `<i title="${esc(f.color)}" style="width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:${colHex(f.color)}"></i>`).join('')}</span></button>`; }).join('')}`;
+      ${keys.map(k => { const [c, y] = k.split('|'); return `<button class="row" data-k="${esc(k)}"><span><b class="num" style="font-size:22px">${esc(c)}</b>　${esc(y)} 年式<br><small style="color:var(--mut)">${nColors(g[k])} 種顏色</small></span><span style="width:120px;flex:none">${photoBox(firstColor(g[k]), 120)}</span></button>`; }).join('')}`;
     a.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const [c, y] = b.dataset.k.split('|'); go('colors', { code: c, year: y }); });
+    photos(keys.map(k => firstColor(g[k]).img));
     return;
   }
   if (v === 'colors') {
@@ -203,7 +216,7 @@ function review() {
 function slip(o) {
   return `<div id="slip"><div class="hd"><div><h3>材料叫料單</h3><div>${esc(o.time)}</div></div><div style="text-align:right">${esc(o.shop)}<br>${esc(o.line)}</div></div>
   <div id="vehs"><div style="font-weight:700;margin-bottom:6px">請先核對車型與顏色</div>
-  ${o.groups.map(g => `<div class="veh">${PH[g.img] && /^https:\/\//.test(PH[g.img]) ? `<img src="${esc(PH[g.img])}" crossorigin="anonymous" alt="" style="width:170px;flex:none;border-radius:6px;background:#fff">` : bike(colHex(g.color), 150)}<div><b>${esc(g.car)}　${esc(g.color)}</b>機種碼 ${esc(g.code)}・生產形式 ${esc(g.id)}・${esc(g.year)} 年式・${esc(g.ccode ? '色碼 ' + g.ccode : '色別 ' + g.ck)}<br>共 ${g.items.length} 項</div></div>`).join('')}</div>
+  ${o.groups.map(g => `<div class="veh">${PHD[g.img] && /^data:image\//.test(PHD[g.img]) ? `<img src="${PHD[g.img]}" data-n="${esc(g.img)}" alt="" style="width:170px;flex:none;border-radius:6px;background:#fff">` : bike(colHex(g.color), 150)}<div><b>${esc(g.car)}　${esc(g.color)}</b>機種碼 ${esc(g.code)}・生產形式 ${esc(g.id)}・${esc(g.year)} 年式・${esc(g.ccode ? '色碼 ' + g.ccode : '色別 ' + g.ck)}<br>共 ${g.items.length} 項</div></div>`).join('')}</div>
   ${o.note ? `<div style="margin:10px 0"><b>備註：</b>${esc(o.note)}</div>` : ''}
   <div class="url"><b>暫存網址</b>（保留 30 天，打開即可看料號叫料）<br>${esc(o.url)}</div>
   ${o.groups.map(g => `<div style="font-weight:700;margin:14px 0 4px">${esc(g.car)} ${esc(g.code)}・${esc(g.color)}</div><table><thead><tr><th>#</th><th>料號</th><th>俗稱</th><th>原廠品名</th><th>圖號</th><th style="text-align:right">數量</th></tr></thead><tbody>
@@ -240,12 +253,14 @@ async function submit(gs) {
   try {
     msg.textContent = '產生叫料單 PDF…';
     await photos(gs.map(g => g.img));
+    for (const g of gs) await photoData(g.img);
     $('#slipbox').innerHTML = slip(o);
     await Promise.all([...document.querySelectorAll('#slipbox img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
-    const hero = heroJpg(document.querySelector('#vehs img'));
+    const pics = {};
+    for (const im of document.querySelectorAll('#vehs img[data-n]')) { const j = heroJpg(im); if (j) pics[im.dataset.n] = j; }
     const pdf = await renderPdf();
     msg.textContent = '傳送中…';
-    const r = await api({ action: 'submit', id: oid, ...AUTH, note: o.note, groups: gs.map(({ img: _i, ...g }) => ({ ...g, items: g.items.map(i => ({ pn: i.pn, qty: i.qty, name: i.name, alias: i.alias, fig: i.fig, figName: i.figName })) })), pdf_b64: pdf, hero_b64: hero });
+    const r = await api({ action: 'submit', id: oid, ...AUTH, note: o.note, groups: gs.map(g => ({ ...g, items: g.items.map(i => ({ pn: i.pn, qty: i.qty, name: i.name, alias: i.alias, fig: i.fig, figName: i.figName })) })), pdf_b64: pdf, photos_b64: pics });
     lastOrder = { ...o, ...r }; cart.clear(); $('#dlg').innerHTML = ''; go('done');
   } catch (e) { msg.textContent = '送出失敗，請再按一次確認送出。（' + (e.code || e.message) + '）'; ok.disabled = false; }
 }
