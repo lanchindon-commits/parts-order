@@ -77,6 +77,16 @@ function figsFor(f, ck) {
   const c = (f.cols || {})[ck] || { imgs: {}, parts: {} };
   return FIGC[key] = f.figs.map(g => ({ ...g, img: c.imgs[g.no] || g.img || '', p: c.parts[g.no] || g.p, alt: !!c.parts[g.no] }));
 }
+// 圖的分類（依圖名判斷）
+const FCATS = ['全部', '引擎', '車架', '外殼', '電裝'];
+function figCat(n) {
+  if (/側蓋|擋泥|檔泥|整流罩|腳防護|擋風鏡|座墊/.test(n)) return '外殼';
+  if (/電裝|燈|儀錶|計量|開關|起動馬達/.test(n)) return '電裝';
+  if (/車架|前叉|轉向|把手|鋼索|後臂|懸吊|緩衝|車輪|前輪|後輪|剎車|主缸|支架|置腳踏|汽油箱|操縱|舵/.test(n)) return '車架';
+  return '引擎';
+}
+const inCat = g => !S.fc || S.fc === '全部' || figCat(g.name) === S.fc;
+const catTabs = () => `<div class="tabs ftabs">${FCATS.map(c => `<button class="${c === (S.fc || '全部') ? 'on' : ''}" data-fc="${c}">${c}</button>`).join('')}</div>`;
 const hasCol = (f, ck) => ck === 'A' || !!(f.cols || {})[ck];
 // 分解圖：私有空間，拿簽名網址
 const DG = {};
@@ -101,9 +111,10 @@ function crumb() {
   if (S.view === 'done') { $('#crumb').innerHTML = ''; return; }
   $('#crumb').innerHTML = c.map((x, i) => `<button data-c="${i}">${esc(x[0])}</button>`).join('<span>›</span>');
   $('#crumb').querySelectorAll('button').forEach(b => b.onclick = c[+b.dataset.c][1]);
+  $('#crumb').scrollLeft = 9999;
 }
 async function render() {
-  crumb(); $('#who').textContent = me ? me.shop_name : '';
+  crumb(); document.documentElement.style.setProperty('--hh', document.querySelector('header').offsetHeight + 'px'); $('#who').textContent = me ? me.shop_name : '';
   const v = S.view, a = $('#app');
   $('#bar').hidden = v === 'done' || !cart.size; $('#cnt').textContent = cart.size;
   if (v === 'done') return done();
@@ -136,7 +147,7 @@ async function render() {
       <dt>起始引擎號碼</dt><dd class="num">${fs.map(f => esc(f.engine || '待補')).filter((x, i, a) => a.indexOf(x) === i).join('、')}</dd><dt>目錄號碼</dt><dd class="num">${esc(f0.cat)}</dd></dl></div>
       <div><h1>選車色</h1><p class="lead">外殼件依顏色不同，請點要修的那台車的顏色。</p>
       <div class="colors">${cards.map(({ f, c }) => `<button class="ccard" data-f="${esc(f.id)}" data-k="${esc(c.k)}">${photoBox(c)}<b>${esc(c.color)}</b><small class="num">${esc(f.id)}・${esc(c.k)} 色</small></button>`).join('')}</div></div></div>`;
-    a.querySelectorAll('[data-f]').forEach(b => b.onclick = () => go('catalog', { form: b.dataset.f, ck: b.dataset.k, fig: null, q: '' }));
+    a.querySelectorAll('[data-f]').forEach(b => b.onclick = () => go('catalog', { form: b.dataset.f, ck: b.dataset.k, fig: null, q: '', fc: '全部', lastFig: null }));
     photos(cards.map(x => x.c.img));
     return;
   }
@@ -150,18 +161,22 @@ async function render() {
     a.innerHTML = `<h1>${esc(m.car)} ${esc(m.code)}　<span>${esc(cc.color)}</span></h1>
       ${!hasCol(f, cc.k) ? `<p class="note">這個顏色的外殼件料號還在整理中，目前列的是原廠 A 色（${esc(colorOf(m, 'A').color)}）的料號。叫外殼件時請在備註寫「${esc(cc.color)}」，我們會幫您核對。</p>` : ''}
       <p class="lead">點左邊圖號或右邊分解圖進去勾選材料；也可以直接搜尋料號、原廠品名或俗稱（例如：培林、普利、大燈）。</p>
-      <div class="cat"><nav class="figs">${FG.map(g => `<button data-g="${g.no}"><span class="num">${g.no}</span>${esc(g.name)}</button>`).join('')}</nav>
+      ${catTabs()}<div class="cat"><nav class="figs">${FG.filter(inCat).map(g => `<button data-g="${g.no}"><span class="num">${g.no}</span>${esc(g.name)}</button>`).join('')}</nav>
       <div><form class="search" id="sf"><input id="q" placeholder="搜尋料號、品名或俗稱" value="${esc(S.q)}" aria-label="搜尋"><button class="btn">搜尋</button></form><div id="res"></div></div></div>`;
     a.querySelectorAll('[data-g]').forEach(b => b.onclick = () => go('fig', { fig: b.dataset.g }));
+    a.querySelectorAll('[data-fc]').forEach(b => b.onclick = () => { S.fc = b.dataset.fc; render(); });
     $('#sf').onsubmit = e => { e.preventDefault(); S.q = $('#q').value.trim(); showRes(f, m); };
     $('#q').oninput = e => { S.q = e.target.value.trim(); showRes(f, m); };
-    showRes(f, m); return;
+    showRes(f, m);
+    if (S.lastFig) { const t = document.querySelector(`.thumb[data-g="${S.lastFig}"]`); if (t) t.scrollIntoView({ block: 'center' }); S.lastFig = null; }
+    return;
   }
   if (v === 'fig') {
     const g = FG.find(x => x.no === S.fig), i = FG.indexOf(g);
-    a.innerHTML = `<h1><span class="num" style="color:var(--acc)">${g.no}</span> ${esc(g.name)}</h1><p class="lead">${esc(m.car)} ${esc(m.code)}・${esc(colorOf(m, S.ck).color)}・${esc(m.id)}</p>
+    a.innerHTML = `<button class="btn" id="back" style="margin-bottom:10px">← 回圖號列表</button><h1><span class="num" style="color:var(--acc)">${g.no}</span> ${esc(g.name)}</h1><p class="lead">${esc(m.car)} ${esc(m.code)}・${esc(colorOf(m, S.ck).color)}・${esc(m.id)}</p>
       <div class="big"><div class="dgbox">${dgImg(g, 'dg')}<p class="note">圖上的編號＝下面表格的「號」。可以用兩指放大圖。</p><div id="refs" class="refs"></div></div><div>${table(f, m, g.p.map(p => [g, p]))}
-      <div class="acts"><button class="btn" id="prev">上一張圖</button><button class="btn" id="next">下一張圖</button></div></div></div>`;
+      <div class="acts"><button class="btn" id="back2">← 回圖號列表</button><button class="btn" id="prev">上一張圖</button><button class="btn" id="next">下一張圖</button></div></div></div>`;
+    $('#back').onclick = $('#back2').onclick = () => go('catalog', { fig: null, lastFig: g.no });
     $('#prev').disabled = i < 1; $('#next').disabled = i >= FG.length - 1;
     $('#prev').onclick = () => go('fig', { fig: FG[i - 1].no }); $('#next').onclick = () => go('fig', { fig: FG[i + 1].no });
     bindTable(f, m); diagrams(); markRefs(); return;
@@ -181,7 +196,7 @@ function figSvg(no, name) {
 function showRes(f, m) {
   const N = i => f.names[i], q = S.q.toLowerCase().replace(/[\s-]/g, ''), r = $('#res'), FG = figsFor(f, S.ck);
   if (!q) {
-    r.innerHTML = `<div class="thumbs">${FG.map(g => `<button class="thumb" data-g="${g.no}">${dgImg(g, 'dgt')}<div><span class="num">${g.no}</span>${esc(g.name)}</div></button>`).join('')}</div>`;
+    r.innerHTML = `<div class="thumbs">${FG.filter(inCat).map(g => `<button class="thumb" data-g="${g.no}">${dgImg(g, 'dgt')}<div><span class="num">${g.no}</span>${esc(g.name)}</div></button>`).join('')}</div>`;
     r.querySelectorAll('[data-g]').forEach(b => b.onclick = () => go('fig', { fig: b.dataset.g })); diagrams(); return;
   }
   const hits = []; FG.forEach(g => g.p.forEach(p => { if ((p[1].toLowerCase().replace(/-/g, '') + N(p[2]) + N(p[3])).toLowerCase().includes(q)) hits.push([g, p]); }));
