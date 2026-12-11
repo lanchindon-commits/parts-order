@@ -133,3 +133,8 @@ img.dgt{width:100%;aspect-ratio:3/4;object-fit:contain;background:#fff;border-ra
 
 .toidx{position:fixed;right:16px;bottom:16px;z-index:6;min-height:52px;padding:0 20px;border-radius:999px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-size:17px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 body:has(#bar:not([hidden])) .toidx{bottom:86px}
+
+.phwait{display:block;width:100%;aspect-ratio:16/10;background:#f3f3f1;border-radius:10px}
+.dgwait{display:block;width:100%;aspect-ratio:3/4;background:#f3f3f1;border-radius:8px}
+img[data-dg]:not([src]){visibility:hidden}
+img.dg:not([src]){min-height:50vh}

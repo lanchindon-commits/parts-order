@@ -95,10 +95,10 @@ async function diagrams() {
   for (let i = 0; i < need.length; i += 30) {
     try { const r = await api({ action: 'photos', kind: 'dg', names: need.slice(i, i + 30), ...AUTH }); Object.assign(DG, r.urls); } catch (e) {}
   }
-  els.forEach(e => { const u = DG[e.dataset.dg]; if (u && /^https:\/\//.test(u)) e.src = u; else e.alt = '分解圖準備中'; });
+  els.forEach(e => { const u = DG[e.dataset.dg]; if (u && /^https:\/\//.test(u)) { e.alt = '分解圖'; e.src = u; } });
 }
-const dgImg = (g, cls) => g.img ? `<img class="${cls}" data-dg="${esc(g.img)}" alt="${esc(g.no + ' ' + g.name)} 分解圖" loading="lazy">` : figSvg(+g.no, g.name);
-const photoBox = (c, w) => `<span data-ph="${esc(c.img)}" style="display:block">${bike(colHex(c.color), w)}</span>`;
+const dgImg = (g, cls) => g.img ? `<img class="${cls}" data-dg="${esc(g.img)}" alt="" loading="lazy">` : '<span class="dgwait"></span>';
+const photoBox = (c, w) => `<span data-ph="${esc(c.img)}" class="phwait"></span>`;
 
 // ---------- 畫面 ----------
 function go(v, o = {}) { Object.assign(S, o, { view: v }); render(); scrollTo(0, 0); }
