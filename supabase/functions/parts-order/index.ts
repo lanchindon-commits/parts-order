@@ -254,12 +254,13 @@ Deno.serve(async (req: Request) => {
       const size = body.size === "big" ? "big" : "small";
       const names = (Array.isArray(body.names) ? body.names : []).slice(0, 30).map((n) => str(n, 40)).filter((n) => /^[A-Za-z0-9_-]+$/.test(n));
       if (!names.length) return json({ ok: true, urls: {} });
-      const r = await fetch(`${SB}/storage/v1/object/sign/parts-car-photos`, {
-        method: "POST", headers: db, body: JSON.stringify({ expiresIn: 3600, paths: names.map((n) => `${size}/${n}.webp`) }),
+      const dg = body.kind === "dg"; // 分解圖
+      const r = await fetch(`${SB}/storage/v1/object/sign/${dg ? "parts-diagrams" : "parts-car-photos"}`, {
+        method: "POST", headers: db, body: JSON.stringify({ expiresIn: 3600, paths: names.map((n) => dg ? `big/${n}.png` : `${size}/${n}.webp`) }),
       });
       const arr = r.ok ? await r.json() : [];
       const urls: Record<string, string> = {};
-      for (const x of arr) if (x.signedURL && x.path) urls[x.path.replace(/^(big|small)\//, "").replace(/\.webp$/, "")] = `${SB}/storage/v1${x.signedURL}`;
+      for (const x of arr) if (x.signedURL && x.path) urls[x.path.replace(/^(big|small)\//, "").replace(/\.(webp|png)$/, "")] = `${SB}/storage/v1${x.signedURL}`;
       return json({ ok: true, urls });
     }
 

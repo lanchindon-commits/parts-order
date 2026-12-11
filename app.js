@@ -70,6 +70,24 @@ async function photoData(name) {
   } catch (e) { PHD[name] = ''; }
   return PHD[name];
 }
+// 依顏色換外殼件料號、分解圖
+const FIGC = {};
+function figsFor(f, ck) {
+  const key = f.id + ':' + ck; if (FIGC[key]) return FIGC[key];
+  const c = (f.cols || {})[ck] || { imgs: {}, parts: {} };
+  return FIGC[key] = f.figs.map(g => ({ ...g, img: c.imgs[g.no] || g.img || '', p: c.parts[g.no] || g.p, alt: !!c.parts[g.no] }));
+}
+const hasCol = (f, ck) => ck === 'A' || !!(f.cols || {})[ck];
+// 分解圖：私有空間，拿簽名網址
+const DG = {};
+async function diagrams() {
+  const els = [...document.querySelectorAll('img[data-dg]')], need = [...new Set(els.map(e => e.dataset.dg).filter(n => n && !DG[n]))];
+  for (let i = 0; i < need.length; i += 30) {
+    try { const r = await api({ action: 'photos', kind: 'dg', names: need.slice(i, i + 30), ...AUTH }); Object.assign(DG, r.urls); } catch (e) {}
+  }
+  els.forEach(e => { const u = DG[e.dataset.dg]; if (u && /^https:\/\//.test(u)) e.src = u; else e.alt = '分解圖準備中'; });
+}
+const dgImg = (g, cls) => g.img ? `<img class="${cls}" data-dg="${esc(g.img)}" alt="${esc(g.no + ' ' + g.name)} 分解圖" loading="lazy">` : figSvg(+g.no, g.name);
 const photoBox = (c, w) => `<span data-ph="${esc(c.img)}" style="display:block">${bike(colHex(c.color), w)}</span>`;
 
 // ---------- 畫面 ----------
@@ -126,13 +144,13 @@ async function render() {
   let f;
   try { a.innerHTML = '<div class="spin"></div>'; f = await getForm(S.form); }
   catch (e) { a.innerHTML = '<p class="empty">料號資料載入失敗，請返回再試一次。</p>'; return; }
-  const N = i => f.names[i];
+  const N = i => f.names[i], FG = figsFor(f, S.ck);
   if (v === 'catalog') {
     const cc = colorOf(m, S.ck);
     a.innerHTML = `<h1>${esc(m.car)} ${esc(m.code)}　<span>${esc(cc.color)}</span></h1>
-      ${cc.k !== 'A' ? `<p class="note">這個顏色的外殼件料號還在整理中，目前列的是原廠 A 色（${esc(colorOf(m, 'A').color)}）的料號。叫外殼件時請在備註寫「${esc(cc.color)}」，我們會幫您核對。</p>` : ''}
+      ${!hasCol(f, cc.k) ? `<p class="note">這個顏色的外殼件料號還在整理中，目前列的是原廠 A 色（${esc(colorOf(m, 'A').color)}）的料號。叫外殼件時請在備註寫「${esc(cc.color)}」，我們會幫您核對。</p>` : ''}
       <p class="lead">點左邊圖號或右邊分解圖進去勾選材料；也可以直接搜尋料號、原廠品名或俗稱（例如：培林、普利、大燈）。</p>
-      <div class="cat"><nav class="figs">${f.figs.map(g => `<button data-g="${g.no}"><span class="num">${g.no}</span>${esc(g.name)}</button>`).join('')}</nav>
+      <div class="cat"><nav class="figs">${FG.map(g => `<button data-g="${g.no}"><span class="num">${g.no}</span>${esc(g.name)}</button>`).join('')}</nav>
       <div><form class="search" id="sf"><input id="q" placeholder="搜尋料號、品名或俗稱" value="${esc(S.q)}" aria-label="搜尋"><button class="btn">搜尋</button></form><div id="res"></div></div></div>`;
     a.querySelectorAll('[data-g]').forEach(b => b.onclick = () => go('fig', { fig: b.dataset.g }));
     $('#sf').onsubmit = e => { e.preventDefault(); S.q = $('#q').value.trim(); showRes(f, m); };
@@ -140,14 +158,20 @@ async function render() {
     showRes(f, m); return;
   }
   if (v === 'fig') {
-    const g = f.figs.find(x => x.no === S.fig), i = f.figs.indexOf(g);
+    const g = FG.find(x => x.no === S.fig), i = FG.indexOf(g);
     a.innerHTML = `<h1><span class="num" style="color:var(--acc)">${g.no}</span> ${esc(g.name)}</h1><p class="lead">${esc(m.car)} ${esc(m.code)}・${esc(colorOf(m, S.ck).color)}・${esc(m.id)}</p>
-      <div class="big">${figSvg(+g.no, g.name)}<div>${table(f, m, g.p.map(p => [g, p]))}
+      <div class="big"><div class="dgbox">${dgImg(g, 'dg')}<p class="note">圖上的編號＝下面表格的「號」。可以用兩指放大圖。</p><div id="refs" class="refs"></div></div><div>${table(f, m, g.p.map(p => [g, p]))}
       <div class="acts"><button class="btn" id="prev">上一張圖</button><button class="btn" id="next">下一張圖</button></div></div></div>`;
-    $('#prev').disabled = i < 1; $('#next').disabled = i >= f.figs.length - 1;
-    $('#prev').onclick = () => go('fig', { fig: f.figs[i - 1].no }); $('#next').onclick = () => go('fig', { fig: f.figs[i + 1].no });
-    bindTable(f, m); return;
+    $('#prev').disabled = i < 1; $('#next').disabled = i >= FG.length - 1;
+    $('#prev').onclick = () => go('fig', { fig: FG[i - 1].no }); $('#next').onclick = () => go('fig', { fig: FG[i + 1].no });
+    bindTable(f, m); diagrams(); markRefs(); return;
   }
+}
+// 圖旁標出已勾選的參考號
+function markRefs() {
+  const box = $('#refs'); if (!box) return;
+  const rs = [...document.querySelectorAll('tr.sel[data-k]')].map(tr => tr.dataset.k.split('|')[3]);
+  box.innerHTML = rs.length ? '已勾選參考號：' + rs.map(r => `<b>${esc(r)}</b>`).join('') : '';
 }
 function figSvg(no, name) {
   let d = '';
@@ -155,12 +179,12 @@ function figSvg(no, name) {
   return `<svg viewBox="0 0 220 140" role="img" aria-label="分解圖示意">${d}<text x="12" y="130" font-size="11" fill="currentColor" opacity=".6">分解圖準備中：${esc(name)}</text></svg>`;
 }
 function showRes(f, m) {
-  const N = i => f.names[i], q = S.q.toLowerCase().replace(/[\s-]/g, ''), r = $('#res');
+  const N = i => f.names[i], q = S.q.toLowerCase().replace(/[\s-]/g, ''), r = $('#res'), FG = figsFor(f, S.ck);
   if (!q) {
-    r.innerHTML = `<div class="thumbs">${f.figs.map(g => `<button class="thumb" data-g="${g.no}">${figSvg(+g.no, g.name)}<div><span class="num">${g.no}</span>${esc(g.name)}</div></button>`).join('')}</div>`;
-    r.querySelectorAll('[data-g]').forEach(b => b.onclick = () => go('fig', { fig: b.dataset.g })); return;
+    r.innerHTML = `<div class="thumbs">${FG.map(g => `<button class="thumb" data-g="${g.no}">${dgImg(g, 'dgt')}<div><span class="num">${g.no}</span>${esc(g.name)}</div></button>`).join('')}</div>`;
+    r.querySelectorAll('[data-g]').forEach(b => b.onclick = () => go('fig', { fig: b.dataset.g })); diagrams(); return;
   }
-  const hits = []; f.figs.forEach(g => g.p.forEach(p => { if ((p[1].toLowerCase().replace(/-/g, '') + N(p[2]) + N(p[3])).toLowerCase().includes(q)) hits.push([g, p]); }));
+  const hits = []; FG.forEach(g => g.p.forEach(p => { if ((p[1].toLowerCase().replace(/-/g, '') + N(p[2]) + N(p[3])).toLowerCase().includes(q)) hits.push([g, p]); }));
   r.innerHTML = hits.length ? `<p class="lead">找到 ${hits.length} 筆${hits.length > 200 ? '（顯示前 200 筆）' : ''}</p>` + table(f, m, hits.slice(0, 200), true) : `<p class="empty">找不到「${esc(S.q)}」，換個叫法試試，或直接輸入料號。</p>`;
   bindTable(f, m);
 }
@@ -174,11 +198,11 @@ function table(f, m, rows, showFig) {
 function bindTable(f, m) {
   document.querySelectorAll('tr[data-k]').forEach(tr => {
     const k = tr.dataset.k, [, pn, gno, ref] = k.split('|'), c = tr.querySelector('.chk'), q = tr.querySelector('.qty');
-    const g = f.figs.find(x => x.no === gno), p = g.p.find(x => x[1] === pn && x[0] === ref);
+    const g = figsFor(f, S.ck).find(x => x.no === gno), p = g.p.find(x => x[1] === pn && x[0] === ref);
     const set = () => {
       if (c.checked) cart.set(k, { form: m.id, ck: S.ck, fig: g.no, figName: g.name, ref, pn, name: f.names[p[2]], alias: f.names[p[3]], qty: Math.max(1, +q.value || 1) });
       else cart.delete(k);
-      tr.classList.toggle('sel', c.checked); $('#cnt').textContent = cart.size; $('#bar').hidden = !cart.size;
+      tr.classList.toggle('sel', c.checked); $('#cnt').textContent = cart.size; $('#bar').hidden = !cart.size; markRefs();
     };
     c.onchange = set; q.oninput = () => { if (+q.value > 0 && !c.checked) c.checked = true; set(); };
   });
@@ -189,7 +213,7 @@ function groups() {
   const mp = new Map();
   for (const it of cart.values()) {
     const gk = it.form + ':' + it.ck;
-    if (!mp.has(gk)) { const f = meta(it.form), c = colorOf(f, it.ck); mp.set(gk, { id: f.id, car: f.car, code: f.code, year: f.year, color: c.color, ck: c.k, ccode: c.k === 'A' ? (f.ccode || '') : '', img: c.img, items: [] }); }
+    if (!mp.has(gk)) { const f = meta(it.form), c = colorOf(f, it.ck); mp.set(gk, { id: f.id, car: f.car, code: f.code, year: f.year, color: c.color, ck: c.k, ccode: c.ccode || (c.k === 'A' ? (f.ccode || '') : ''), img: c.img, items: [] }); }
     mp.get(gk).items.push(it);
   }
   const out = [...mp.values()];
