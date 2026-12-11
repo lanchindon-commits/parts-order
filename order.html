@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>叫料單｜金旺昇</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body style="padding-bottom:0">
+<header><div class="logo"><i></i>金旺昇 叫料單</div></header>
+<main id="app"><div class="spin"></div></main>
+<script src="common.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s), a = $('#app');
+const id = new URLSearchParams(location.search).get('id') || '';
+const KEY = 'done-' + id;
+let done = {}; try { done = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+api({ action: 'order', id }).then(({ order: o }) => {
+  const t = new Date(o.created_at), z = n => String(n).padStart(2, '0');
+  const when = `${t.getFullYear()}/${z(t.getMonth() + 1)}/${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}`;
+  a.innerHTML = `<h1>叫料單 ${esc(o.order_no)}</h1><p class="lead">${esc(o.shop_name)}・LINE：${esc(o.line_name)}・${esc(when)}・共 ${o.item_count} 項</p>
+  ${o.note ? `<p class="confirm">${esc(o.note)}</p>` : ''}
+  <div class="acts" style="justify-content:flex-start"><button class="btn pri" id="cp">複製全部料號＋數量</button>${o.pdf_path && /^https:\/\//.test(o.pdf_path) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.pdf_path)}">PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>
+  ${o.groups.map(g => `<div class="veh" style="display:flex;gap:16px;align-items:center;border:3px solid var(--acc);border-radius:10px;padding:10px 14px;margin:20px 0 8px">${bike(colHex(g.color), 120)}<div><b style="font-size:22px">${esc(g.car)}　${esc(g.color)}</b><div class="num">${esc(g.code)}・${esc(g.id)}・${esc(g.year)} 年式・${esc(g.ccode)}</div></div></div>
+  <div class="scroll"><table class="staff"><thead><tr><th>叫了</th><th>料號</th><th>品名</th><th class="hide-s">圖</th><th>數量</th></tr></thead><tbody>
+  ${g.items.map(i => { const k = g.id + '|' + i.pn; return `<tr><td><input type="checkbox" class="chk" data-k="${esc(k)}" ${done[k] ? 'checked' : ''}></td><td class="pn ${done[k] ? 'done' : ''}">${esc(i.pn)}</td><td class="${done[k] ? 'done' : ''}"><span class="alias">${esc(i.alias)}</span><div class="orig">${esc(i.name)}</div></td><td class="hide-s">${esc(i.fig)} ${esc(i.figName)}</td><td class="num" style="font-size:18px">${i.qty}</td></tr>`; }).join('')}
+  </tbody></table></div>`).join('')}
+  <p class="ph">打勾只記在這台裝置上，方便自己對照叫到哪裡。暫存網址保留到 ${esc(o.expires_at.slice(0, 10))}。</p>`;
+  a.querySelectorAll('.chk').forEach(c => c.onchange = () => {
+    done[c.dataset.k] = c.checked; try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) {}
+    c.closest('tr').querySelectorAll('td').forEach((td, n) => n && n < 3 && td.classList.toggle('done', c.checked));
+  });
+  $('#cp').onclick = async () => {
+    const t = o.groups.flatMap(g => g.items.map(i => i.pn + '\t' + i.qty)).join('\n'), m = $('#cpmsg'); m.hidden = false;
+    try { await navigator.clipboard.writeText(t); m.textContent = '已複製 ' + t.split('\n').length + ' 行（料號 Tab 數量），可以貼到提貨單。'; }
+    catch (e) { m.textContent = '這個瀏覽器不允許自動複製，請長按料號手動複製。'; }
+  };
+}).catch(() => { a.innerHTML = '<h1>找不到叫料單</h1><p class="lead">這張叫料單不存在，或已超過 30 天保存期限。</p>'; });
+}
+</script>
+</body>
+</html>

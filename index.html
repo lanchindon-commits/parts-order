@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>金旺昇 車行叫料系統</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <div class="logo"><i></i>金旺昇 車行叫料系統</div>
+  <nav class="crumb" id="crumb"></nav>
+  <div class="who" id="who"></div>
+</header>
+<main id="app"><div class="center"><div class="spin"></div><p class="lead">登入中…</p></div></main>
+<footer>
+  <p><b>免責聲明</b>：金旺昇車業有限公司（以下稱本公司）為山葉機車授權經銷商，本網站僅供本公司合作車行查詢及訂購材料使用。非經銷商或未經本公司授權者禁止使用，其使用行為與本公司無關。本網站所列品名、料號以原廠資料為準，不提供價格，價格以本公司實際報價為準。</p>
+  <p>車色照片、分解圖目前為示意圖，陸續更新中。</p>
+</footer>
+<div class="bar" id="bar" hidden><b id="cnt">0</b><span>項材料已勾選</span><button class="btn" id="viewcart">檢視叫料單</button><button class="btn pri" id="send">送出叫料</button></div>
+<div id="dlg"></div>
+<div id="slipbox"></div>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="common.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
