@@ -11,6 +11,7 @@ const SB = Deno.env.get("SUPABASE_URL")!;
 const SK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const LINE_TOKEN = Deno.env.get("PARTS_LINE_TOKEN") ?? Deno.env.get("LINE_CHANNEL_ACCESS_TOKEN") ?? "";
 const FN_URL = `${SB}/functions/v1/parts-order`;
+const LIFF_URL = "https://liff.line.me/2013101106-sHed4fMk";
 
 const cors = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
@@ -94,6 +95,25 @@ const vehBlock = (g: { car: string; color: string; code: string; id: string; yea
   ],
 });
 
+const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
+// 料號清單（給車行核對用；太長只列前 25 項）
+function itemList(groups: { items: { pn: string; name: string; alias: string; qty: number }[] }[]) {
+  const all = groups.flatMap((g) => g.items);
+  const list: unknown[] = all.slice(0, 25).map((i) => ({
+    type: "box", layout: "horizontal", spacing: "sm", contents: [
+      { type: "box", layout: "vertical", flex: 6, contents: [
+        { type: "text", text: i.alias || i.name || "-", size: "sm", color: INK, weight: "bold", wrap: true },
+        { type: "text", text: `${i.pn}${i.alias && i.name && i.alias !== i.name ? "・" + i.name : ""}`, size: "xxs", color: MUT, wrap: true },
+      ] },
+      { type: "text", text: `× ${i.qty}`, size: "sm", color: INK, weight: "bold", flex: 2, align: "end" },
+    ],
+  }));
+  if (all.length > 25) list.push({ type: "text", text: `…另 ${all.length - 25} 項`, size: "xs", color: MUT });
+  return { type: "box", layout: "vertical", spacing: "sm", margin: "lg", contents: list };
+}
+const tops = (groups: Parameters<typeof vehBlock>[0][]) => groups.flatMap((g, i) => i ? [{ type: "separator", margin: "md" }, vehBlock(g)] : [vehBlock(g)]);
+const heroOf = (groups: { photo?: string }[]) => groups.find((g) => g.photo && /^https:\/\//.test(g.photo))?.photo ?? "";
+
 function b64(s: string) {
   const bin = atob(s);
   const u = new Uint8Array(bin.length);
@@ -121,7 +141,7 @@ function cleanGroups(v: unknown) {
       const qty = Math.max(1, Math.min(999, parseInt(String(i?.qty), 10) || 1));
       const pn = str(i?.pn, 30);
       if (!/^[0-9A-Z-]{5,30}$/.test(pn)) continue;
-      it.push({ pn, qty, name: str(i?.name, 60), alias: str(i?.alias, 60), fig: str(i?.fig, 4), figName: str(i?.figName, 40) });
+      it.push({ pn, qty, name: str(i?.name, 60), alias: str(i?.alias, 60), fig: str(i?.fig, 4), figName: str(i?.figName, 40), ref: str(i?.ref, 6) });
     }
     if (!it.length) continue;
     out.push({ id: str(g?.id, 10), car: str(g?.car, 30), code: str(g?.code, 20), year: str(g?.year, 6), color: str(g?.color, 20), ck: /^[A-Z]$/.test(String(g?.ck)) ? String(g.ck) : "", img: /^[A-Za-z0-9_-]{1,40}$/.test(String(g?.img)) ? String(g.img) : "", photo: "", ccode: str(g?.ccode, 20), items: it });
@@ -158,9 +178,40 @@ Deno.serve(async (req: Request) => {
     if (action === "order") {
       const id = str(body.id, 36);
       if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: "id" }, 400);
-      const r = await rest(`parts_shop_orders?id=eq.${id}&expires_at=gt.${new Date().toISOString()}&select=id,order_no,line_name,shop_name,note,groups,item_count,pdf_path,status,created_at,expires_at`);
+      const r = await rest(`parts_shop_orders?id=eq.${id}&expires_at=gt.${new Date().toISOString()}&select=id,order_no,line_name,shop_name,note,groups,item_count,pdf_path,status,created_at,expires_at,staff_token,total,delivery_pdf,priced_at,confirmed_at`);
       if (!r?.[0]) return json({ error: "not_found" }, 404);
-      return json({ ok: true, order: r[0] });
+      const { staff_token, ...o } = r[0];
+      return json({ ok: true, order: o, staff: str(body.k, 36) === staff_token });
+    }
+
+    // 我們在叫料單頁填好價錢 → 存起來、交貨單 PDF、推給車行
+    if (action === "price") {
+      const id = str(body.id, 36), k = str(body.k, 36);
+      if (!/^[0-9a-f-]{36}$/.test(id) || !/^[0-9a-f-]{36}$/.test(k)) return json({ error: "id" }, 400);
+      const r = await rest(`parts_shop_orders?id=eq.${id}&staff_token=eq.${k}&select=*`);
+      const o = r?.[0];
+      if (!o) return json({ error: "not_found" }, 404);
+      if (!["待叫料", "已預訂"].includes(o.status)) return json({ error: "status", status: o.status }, 409);
+      const pr = Array.isArray(body.prices) ? body.prices : [];
+      let total = 0;
+      for (const [gi, g] of o.groups.entries()) {
+        for (const [ii, it] of g.items.entries()) {
+          const v = Number(pr?.[gi]?.[ii]);
+          if (!Number.isFinite(v) || v < 0 || v > 9_999_999) return json({ error: "price", at: [gi, ii] }, 400);
+          it.price = Math.round(v); it.sub = it.price * it.qty; total += it.sub;
+        }
+      }
+      const pdf = str(body.pdf_b64, 15_000_000);
+      let pdfUrl = o.delivery_pdf ?? "";
+      if (pdf) pdfUrl = await upload(`${id}/delivery_${o.order_no}.pdf`, b64(pdf), "application/pdf") + `?v=${Date.now()}`;
+      const again = o.status === "已預訂";
+      await rest(`parts_shop_orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ groups: o.groups, total, delivery_pdf: pdfUrl || null, status: "已預訂", priced_at: new Date().toISOString() }) });
+      const rows = [row("車行", o.shop_name), row("單號", o.order_no), row("項數", `${o.item_count} 項`), row("總價", money(total))];
+      const b = pdfUrl ? [btn("交貨單 PDF", pdfUrl, true)] : [];
+      const to = o.line_user_id === "DEV-TEST" && DEV_KEY ? GROUP_ID : o.line_user_id;
+      const s = await push(to, [{ type: "flex", altText: `您的材料已完成預訂：${o.order_no}`, contents: bubble(again ? "交貨單已更新" : "您的材料已完成預訂", "貨到會再通知您", rows, b, tops(o.groups), heroOf(o.groups)) }]);
+      await push(GROUP_ID, [{ type: "text", text: `✅ 已回覆 ${o.shop_name} 交貨單\n單號 ${o.order_no}・總價 ${money(total)}${s.ok ? "" : "\n（推給車行失敗，請手動通知）"}` }]);
+      return json({ ok: true, total, delivery_pdf: pdfUrl, pushed_shop: s.ok });
     }
 
     const p = await who(body);
@@ -212,11 +263,30 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, urls });
     }
 
+    // 車行在 LINE 確認卡按「確認無誤送單」／「刪掉重填」
+    if (action === "confirm" || action === "cancel") {
+      const id = str(body.id, 36);
+      if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: "id" }, 400);
+      const r = await rest(`parts_shop_orders?id=eq.${id}&line_user_id=eq.${encodeURIComponent(p.userId)}&select=*`);
+      const o = r?.[0];
+      if (!o) return json({ error: "not_found" }, 404);
+      if (o.status !== "待確認") return json({ ok: false, status: o.status, order_no: o.order_no, groups: action === "cancel" ? o.groups : undefined });
+      if (action === "cancel") {
+        await rest(`parts_shop_orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ status: "已取消" }) });
+        return json({ ok: true, status: "已取消", order_no: o.order_no, groups: o.groups });
+      }
+      await rest(`parts_shop_orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ status: "待叫料", confirmed_at: new Date().toISOString() }) });
+      const rows = [row("車行", o.shop_name), row("叫貨人", o.line_name ?? ""), row("項數", `${o.item_count} 項`), row("單號", o.order_no)];
+      if (o.note) rows.push(row("備註", o.note));
+      const g = await push(GROUP_ID, [{ type: "flex", altText: `新叫料單：${o.shop_name} ${o.groups[0].car} ${o.groups[0].color} ${o.item_count} 項`,
+        contents: bubble("新叫料單", `單號 ${o.order_no}・請核對車型顏色後叫料`, rows, [btn("打開叫料單", `${SITE}order.html?id=${id}&k=${o.staff_token}`, true)], tops(o.groups), heroOf(o.groups)) }]);
+      return json({ ok: true, status: "待叫料", order_no: o.order_no, pushed_group: g.ok });
+    }
+
     if (action === "submit") {
       const groups = cleanGroups(body.groups);
       if (!groups) return json({ error: "items" }, 400);
       const note = str(body.note, 200);
-      const pdf = str(body.pdf_b64, 15_000_000);
       const pics = (body.photos_b64 && typeof body.photos_b64 === "object") ? body.photos_b64 as Record<string, unknown> : {};
       const d = new Date(Date.now() + 8 * 3600_000), z = (n: number) => String(n).padStart(2, "0");
       const order_no = `${d.getUTCFullYear()}${z(d.getUTCMonth() + 1)}${z(d.getUTCDate())}-${z(d.getUTCHours())}${z(d.getUTCMinutes())}${z(d.getUTCSeconds())}`;
@@ -224,12 +294,10 @@ Deno.serve(async (req: Request) => {
       const cid = str(body.id, 36);
       const ins = await rest("parts_shop_orders?on_conflict=id", {
         method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify({ ...(/^[0-9a-f-]{36}$/.test(cid) ? { id: cid } : {}), order_no, line_user_id: p.userId, line_name: p.displayName ?? null, shop_name: shop.shop_name, note, groups, item_count }),
+        body: JSON.stringify({ ...(/^[0-9a-f-]{36}$/.test(cid) ? { id: cid } : {}), order_no, line_user_id: p.userId, line_name: p.displayName ?? null, shop_name: shop.shop_name, note, groups, item_count, status: "待確認" }),
       });
       const id = ins[0].id;
-      let pdfUrl = "", imgUrl = "";
-      if (pdf) pdfUrl = await upload(`${id}/order_${order_no}.pdf`, b64(pdf), "application/pdf");
-      // 每台車的車色照片（網站轉好的 JPEG）存到這張單的資料夾，給 LINE 卡片和暫存網址用
+      // 每台車的車色照片（網站轉好的 JPEG）存到這張單的資料夾，給 LINE 卡片和叫料單頁用
       const done: Record<string, string> = {};
       for (const g of groups) {
         if (!g.img) continue;
@@ -240,22 +308,16 @@ Deno.serve(async (req: Request) => {
         }
         g.photo = done[g.img];
       }
-      imgUrl = groups.find((g) => g.photo)?.photo ?? "";
-      await rest(`parts_shop_orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ pdf_path: pdfUrl || null, img_path: imgUrl || null, groups }) });
+      await rest(`parts_shop_orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ img_path: heroOf(groups) || null, groups }) });
 
-      const orderUrl = `${SITE}order.html?id=${id}`;
+      // 先推確認卡給車行自己核對，按「確認無誤送單」才會推到我們群組
       const rows = [row("車行", shop.shop_name), row("項數", `${item_count} 項`), row("單號", order_no)];
       if (note) rows.push(row("備註", note));
-      const top = groups.flatMap((g, i) => i ? [{ type: "separator", margin: "md" }, vehBlock(g)] : [vehBlock(g)]);
-      const buttons = [btn("打開叫料單（看料號）", orderUrl, true)];
-      if (pdfUrl) buttons.push(btn("下載 PDF", pdfUrl));
-      const veh1 = `${groups[0].car} ${groups[0].color}`;
-      const msgs = (title: string, sub: string) => [{
-        type: "flex", altText: `${title}：${shop.shop_name} ${veh1} ${item_count} 項`, contents: bubble(title, sub, rows, buttons, top, imgUrl),
-      }];
-      const g = await push(GROUP_ID, msgs("新叫料單", `單號 ${order_no}・請核對車型顏色後叫料`));
-      const s = await push(p.userId, msgs("已收到您的叫料單", `單號 ${order_no}・請核對車型與顏色，有錯請直接回覆`));
-      return json({ ok: true, id, order_no, order_url: orderUrl, pdf_url: pdfUrl, pushed_group: g.ok, pushed_shop: s.ok, push_detail: DEV_KEY ? g.detail : undefined });
+      const card = bubble("請核對叫料單", "確認無誤才會送給金旺昇", [...rows, { type: "separator", margin: "lg" }, itemList(groups)],
+        [btn("確認無誤送單", `${LIFF_URL}?act=confirm&id=${id}`, true), btn("刪掉重填", `${LIFF_URL}?act=cancel&id=${id}`)], tops(groups), heroOf(groups));
+      const to = p.userId === "DEV-TEST" ? GROUP_ID : p.userId;
+      const s = await push(to, [{ type: "flex", altText: `請核對叫料單：${groups[0].car} ${groups[0].color} ${item_count} 項`, contents: card }]);
+      return json({ ok: true, id, order_no, pushed_shop: s.ok, push_detail: DEV_KEY ? s.detail : undefined });
     }
     return json({ error: "action" }, 400);
   } catch (e) {

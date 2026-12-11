@@ -7,38 +7,120 @@
 <title>叫料單｜金旺昇</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app.css">
+<style>
+.price{width:96px;min-height:40px;font:inherit;font-size:17px;text-align:right;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.price.bad{border-color:var(--acc);outline:2px solid var(--acc)}
+.sum{display:flex;justify-content:flex-end;gap:14px;align-items:baseline;margin:18px 0 6px;font-size:18px}
+.sum b{font-size:30px}
+.st{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:700;font-size:14px;background:var(--acc);color:#fff;margin-left:8px;vertical-align:middle}
+.st.ok{background:#1f8a4c}.st.wait{background:#8d9198}
+#slip .total{text-align:right;font-size:20px;margin-top:10px;border-top:2px solid #111;padding-top:8px}
+</style>
 </head>
 <body style="padding-bottom:0">
 <header><div class="logo"><i></i>金旺昇 叫料單</div></header>
 <main id="app"><div class="spin"></div></main>
+<div id="slipbox"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="common.js"></script>
 <script>
 {
 const $ = s => document.querySelector(s), a = $('#app');
-const id = new URLSearchParams(location.search).get('id') || '';
+const q = new URLSearchParams(location.search), id = q.get('id') || '', k = q.get('k') || '';
 const KEY = 'done-' + id;
 let done = {}; try { done = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
-api({ action: 'order', id }).then(({ order: o }) => {
-  const t = new Date(o.created_at), z = n => String(n).padStart(2, '0');
-  const when = `${t.getFullYear()}/${z(t.getMonth() + 1)}/${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}`;
-  a.innerHTML = `<h1>叫料單 ${esc(o.order_no)}</h1><p class="lead">${esc(o.shop_name)}・LINE：${esc(o.line_name)}・${esc(when)}・共 ${o.item_count} 項</p>
+const money = n => '$' + Math.round(n).toLocaleString('en-US');
+const z = n => String(n).padStart(2, '0');
+const fmt = s => { const t = new Date(s); return `${t.getFullYear()}/${z(t.getMonth() + 1)}/${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}`; };
+const okImg = u => u && /^https:\/\/[a-z0-9.]+supabase\.co\//.test(u);
+const vehLine = g => `${esc(g.code)}・${esc(g.id)}・${esc(g.year)} 年式・${esc(g.ccode ? '色碼 ' + g.ccode : '色別 ' + (g.ck || ''))}`;
+const ST = { 待確認: ['車行還沒按確認', 'wait'], 已取消: ['車行已刪單', 'wait'], 待叫料: ['待叫料', ''], 已預訂: ['已回覆交貨單', 'ok'] };
+
+function load() {
+  return api({ action: 'order', id, k }).then(({ order: o, staff }) => show(o, staff))
+    .catch(() => { a.innerHTML = '<h1>找不到叫料單</h1><p class="lead">這張叫料單不存在，或已超過 30 天保存期限。</p>'; });
+}
+
+function show(o, staff) {
+  const can = staff && (o.status === '待叫料' || o.status === '已預訂');
+  const st = ST[o.status] || [o.status, ''];
+  a.innerHTML = `<h1>叫料單 ${esc(o.order_no)}<span class="st ${st[1]}">${esc(st[0])}</span></h1>
+  <p class="lead">${esc(o.shop_name)}・叫貨人 ${esc(o.line_name)}・${esc(fmt(o.created_at))}・共 ${o.item_count} 項</p>
   ${o.note ? `<p class="confirm">${esc(o.note)}</p>` : ''}
-  <div class="acts" style="justify-content:flex-start"><button class="btn pri" id="cp">複製全部料號＋數量</button>${o.pdf_path && /^https:\/\//.test(o.pdf_path) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.pdf_path)}">PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>
-  ${o.groups.map(g => `<div class="veh" style="display:flex;gap:16px;align-items:center;border:3px solid var(--acc);border-radius:10px;padding:10px 14px;margin:20px 0 8px">${g.photo && /^https:\/\/[a-z0-9.]+supabase\.co\//.test(g.photo) ? `<img src="${esc(g.photo)}" alt="車色照片" style="width:150px;flex:none;border-radius:8px;background:#fff">` : bike(colHex(g.color), 120)}<div><b style="font-size:22px">${esc(g.car)}　${esc(g.color)}</b><div class="num">${esc(g.code)}・${esc(g.id)}・${esc(g.year)} 年式・${esc(g.ccode ? '色碼 ' + g.ccode : '色別 ' + (g.ck || ''))}</div></div></div>
-  <div class="scroll"><table class="staff"><thead><tr><th>叫了</th><th>料號</th><th>品名</th><th class="hide-s">圖</th><th>數量</th></tr></thead><tbody>
-  ${g.items.map(i => { const k = g.id + '|' + i.pn; return `<tr><td><input type="checkbox" class="chk" data-k="${esc(k)}" ${done[k] ? 'checked' : ''}></td><td class="pn ${done[k] ? 'done' : ''}">${esc(i.pn)}</td><td class="${done[k] ? 'done' : ''}"><span class="alias">${esc(i.alias)}</span><div class="orig">${esc(i.name)}</div></td><td class="hide-s">${esc(i.fig)} ${esc(i.figName)}</td><td class="num" style="font-size:18px">${i.qty}</td></tr>`; }).join('')}
+  <div class="acts" style="justify-content:flex-start"><button class="btn" id="cp">複製全部料號＋數量</button>${o.delivery_pdf && okImg(o.delivery_pdf) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.delivery_pdf)}">交貨單 PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>
+  ${o.groups.map((g, gi) => `<div class="veh" style="display:flex;gap:16px;align-items:center;border:3px solid var(--acc);border-radius:10px;padding:10px 14px;margin:20px 0 8px">${okImg(g.photo) ? `<img src="${esc(g.photo)}" alt="車色照片" style="width:150px;flex:none;border-radius:8px;background:#fff">` : bike(colHex(g.color), 120)}<div><b style="font-size:22px">${esc(g.car)}　${esc(g.color)}</b><div class="num">${vehLine(g)}</div></div></div>
+  <div class="scroll"><table class="staff"><thead><tr><th>叫了</th><th>料號</th><th>品名</th><th>數量</th><th style="text-align:right">單價</th><th style="text-align:right">小計</th></tr></thead><tbody>
+  ${g.items.map((i, ii) => { const dk = gi + '|' + ii + '|' + i.pn; return `<tr><td><input type="checkbox" class="chk" data-k="${esc(dk)}" ${done[dk] ? 'checked' : ''} aria-label="已叫 ${esc(i.pn)}"></td><td class="pn">${esc(i.pn)}</td><td><span class="alias">${esc(i.alias)}</span><div class="orig">${esc(i.name)}</div></td><td class="num" style="font-size:18px">${i.qty}</td>
+    <td style="text-align:right">${can ? `<input class="price" inputmode="numeric" data-g="${gi}" data-i="${ii}" data-q="${i.qty}" value="${i.price ?? ''}" placeholder="價錢" aria-label="${esc(i.pn)} 單價">` : (i.price != null ? money(i.price) : '-')}</td>
+    <td class="num sub" style="text-align:right;font-size:17px" id="s${gi}-${ii}">${i.price != null ? money(i.price * i.qty) : ''}</td></tr>`; }).join('')}
   </tbody></table></div>`).join('')}
-  <p class="ph">打勾只記在這台裝置上，方便自己對照叫到哪裡。暫存網址保留到 ${esc(o.expires_at.slice(0, 10))}。</p>`;
+  <div class="sum"><span>總價</span><b class="num" id="tot">${o.total != null ? money(o.total) : '-'}</b></div>
+  ${can ? `<div class="acts"><button class="btn pri" id="send">${o.status === '已預訂' ? '更新交貨單並重傳給車行' : '送出交貨單給車行'}</button></div><p class="note" id="sendmsg" hidden></p>` : ''}
+  ${staff && o.status === '待確認' ? '<p class="note">車行還沒在 LINE 按「確認無誤送單」，先不用叫料。</p>' : ''}
+  <p class="ph">左邊打勾只記在這台裝置上，方便自己對照叫到哪裡。${can ? '單價填好按送出，車行會收到「材料已完成預訂」和交貨單 PDF。' : ''}</p>`;
+
   a.querySelectorAll('.chk').forEach(c => c.onchange = () => {
     done[c.dataset.k] = c.checked; try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) {}
-    c.closest('tr').querySelectorAll('td').forEach((td, n) => n && n < 3 && td.classList.toggle('done', c.checked));
   });
   $('#cp').onclick = async () => {
     const t = o.groups.flatMap(g => g.items.map(i => i.pn + '\t' + i.qty)).join('\n'), m = $('#cpmsg'); m.hidden = false;
     try { await navigator.clipboard.writeText(t); m.textContent = '已複製 ' + t.split('\n').length + ' 行（料號 Tab 數量），可以貼到提貨單。'; }
     catch (e) { m.textContent = '這個瀏覽器不允許自動複製，請長按料號手動複製。'; }
   };
-}).catch(() => { a.innerHTML = '<h1>找不到叫料單</h1><p class="lead">這張叫料單不存在，或已超過 30 天保存期限。</p>'; });
+  if (!can) return;
+  const ins = [...a.querySelectorAll('.price')];
+  const val = el => { const t = el.value.replace(/[,\s$]/g, ''); return t === '' || !/^\d+(\.\d+)?$/.test(t) ? null : Math.round(+t); };
+  const recalc = () => {
+    let tot = 0, all = true;
+    for (const el of ins) { const v = val(el), s = $('#s' + el.dataset.g + '-' + el.dataset.i); if (v == null) { all = false; s.textContent = ''; } else { tot += v * +el.dataset.q; s.textContent = money(v * +el.dataset.q); } }
+    $('#tot').textContent = money(tot) + (all ? '' : '（未填完）');
+  };
+  ins.forEach(el => el.oninput = () => { el.classList.remove('bad'); recalc(); });
+  recalc();
+  $('#send').onclick = async () => {
+    const msg = $('#sendmsg'), btn = $('#send'); msg.hidden = false;
+    const bad = ins.filter(el => val(el) == null);
+    if (bad.length) { bad.forEach(el => el.classList.add('bad')); bad[0].focus(); msg.textContent = `還有 ${bad.length} 項沒填單價（沒有價錢請填 0）。`; return; }
+    btn.disabled = true;
+    const prices = o.groups.map((g, gi) => g.items.map((_, ii) => val(ins.find(el => +el.dataset.g === gi && +el.dataset.i === ii))));
+    try {
+      msg.textContent = '產生交貨單 PDF…';
+      const pdf = await deliveryPdf(o, prices);
+      msg.textContent = '傳送中…';
+      await api({ action: 'price', id, k, prices, pdf_b64: pdf });
+      msg.textContent = '已送出，車行會收到交貨單。';
+      await load();
+    } catch (e) { msg.textContent = '送出失敗，請再按一次。（' + (e.code || e.message) + '）'; btn.disabled = false; }
+  };
+}
+
+// 交貨單 PDF：車行、叫貨人、叫貨日期、車型顏色、料號、品名、數量、單價、小計、總價
+async function deliveryPdf(o, prices) {
+  let tot = 0;
+  const today = fmt(new Date());
+  $('#slipbox').innerHTML = `<div id="slip"><div class="hd"><div><h3>交貨單</h3><div>單號 ${esc(o.order_no)}</div></div><div style="text-align:right"><b>金旺昇車業有限公司</b><br>開單 ${esc(today)}</div></div>
+  <table style="margin-bottom:12px"><tbody><tr><td style="width:90px;color:#555">車行</td><td><b>${esc(o.shop_name)}</b></td><td style="width:90px;color:#555">叫貨人</td><td>${esc(o.line_name)}</td></tr>
+  <tr><td style="color:#555">叫貨日期</td><td>${esc(fmt(o.created_at))}</td><td style="color:#555">項數</td><td>${o.item_count} 項</td></tr></tbody></table>
+  ${o.groups.map((g, gi) => `<div class="veh">${okImg(g.photo) ? `<img src="${esc(g.photo)}" crossorigin="anonymous" alt="" style="width:150px;flex:none;border-radius:6px;background:#fff">` : bike(colHex(g.color), 130)}<div><b>${esc(g.car)}　${esc(g.color)}</b>${vehLine(g)}</div></div>
+  <table><thead><tr><th>#</th><th>料號</th><th>產品名稱</th><th style="text-align:right">數量</th><th style="text-align:right">單價</th><th style="text-align:right">小計</th></tr></thead><tbody>
+  ${g.items.map((i, ii) => { const p = prices[gi][ii], s = p * i.qty; tot += s; return `<tr><td>${ii + 1}</td><td style="white-space:nowrap">${esc(i.pn)}</td><td>${esc(i.alias || i.name)}${i.alias && i.name && i.alias !== i.name ? `<div style="color:#777;font-size:11px">${esc(i.name)}</div>` : ''}</td><td style="text-align:right">${i.qty}</td><td style="text-align:right">${money(p)}</td><td style="text-align:right">${money(s)}</td></tr>`; }).join('')}</tbody></table>`).join('')}
+  <div class="total">總價　<b>${money(tot)}</b></div>
+  ${o.note ? `<div style="margin-top:10px"><b>備註：</b>${esc(o.note)}</div>` : ''}
+  <div style="margin-top:28px;font-size:11px;color:#777">材料已完成預訂，貨到會再通知您。金旺昇車業有限公司為山葉機車授權經銷商，本系統僅供合作車行使用。</div></div>`;
+  await Promise.all([...document.querySelectorAll('#slipbox img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+  const c = await html2canvas($('#slip'), { scale: 2, backgroundColor: '#fff', useCORS: true });
+  const { jsPDF } = window.jspdf, pdf = new jsPDF('p', 'mm', 'a4'), W = 210, H = 297, ph = c.width * H / W;
+  for (let y = 0, first = true; y < c.height; y += ph, first = false) {
+    const h = Math.min(ph, c.height - y), cv = document.createElement('canvas');
+    cv.width = c.width; cv.height = h; cv.getContext('2d').drawImage(c, 0, y, c.width, h, 0, 0, c.width, h);
+    if (!first) pdf.addPage();
+    pdf.addImage(cv.toDataURL('image/jpeg', .85), 'JPEG', 0, 0, W, h * W / c.width);
+  }
+  $('#slipbox').innerHTML = '';
+  return pdf.output('datauristring').split(',')[1];
+}
+load();
 }
 </script>
 </body>

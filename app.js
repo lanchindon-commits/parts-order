@@ -19,7 +19,7 @@ async function boot() {
     AUTH = { access_token: liff.getAccessToken() };
   }
   me = await api({ action: 'me', ...AUTH });
-  if (me.status === 'approved') return loadIndex();
+  if (me.status === 'approved') { await loadIndex(); await handleAct(); return; }
   showGate();
 }
 function showGate() {
@@ -201,10 +201,10 @@ function review() {
   $('#dlg').innerHTML = `<div class="dlg"><div class="box" role="dialog" aria-label="確認叫料單"><h2>確認叫料單</h2>
     <p class="lead" style="margin:0">請先核對車型與顏色，避免叫錯外殼件。</p>
     ${gs.map(g => `<div class="confirm"><b>${esc(g.car)} ${esc(g.code)}・${esc(g.color)}</b><span class="num">${esc(g.id)}・${esc(g.year)} 年式・共 ${g.items.length} 項</span>
-    <table style="margin-top:8px"><tbody>${g.items.map(i => `<tr><td class="pn">${esc(i.pn)}</td><td>${esc(i.alias)}</td><td class="num" style="font-size:18px;text-align:right">× ${i.qty}</td><td><button class="btn" data-rm="${esc(g.id + '|' + i.pn + '|' + g.ccode.slice(-1))}" style="min-height:36px">移除</button></td></tr>`).join('')}</tbody></table></div>`).join('')}
+    <table style="margin-top:8px"><tbody>${g.items.map(i => `<tr><td class="pn">${esc(i.pn)}</td><td>${esc(i.alias)}</td><td class="num" style="font-size:18px;text-align:right">× ${i.qty}</td><td><button class="btn" data-rm="${esc(g.id + '|' + i.pn + '|' + g.ck)}" style="min-height:36px">移除</button></td></tr>`).join('')}</tbody></table></div>`).join('')}
     <label>備註（車牌、取貨方式等）<textarea id="note" maxlength="200" placeholder="例如：ABC-1234，明天下午自取"></textarea></label>
     <p class="note" id="sendmsg" hidden></p>
-    <div class="acts"><button class="btn" id="x">繼續選材料</button><button class="btn pri" id="ok">確認送出</button></div></div></div>`;
+    <div class="acts"><button class="btn" id="x">繼續選材料</button><button class="btn pri" id="ok">送出，到 LINE 核對</button></div></div></div>`;
   $('#x').onclick = () => $('#dlg').innerHTML = '';
   $('#dlg').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
     const [fid, pn, ck] = b.dataset.rm.split('|');
@@ -212,27 +212,6 @@ function review() {
     if (!cart.size) { $('#dlg').innerHTML = ''; render(); } else review();
   });
   $('#ok').onclick = () => submit(gs);
-}
-function slip(o) {
-  return `<div id="slip"><div class="hd"><div><h3>材料叫料單</h3><div>${esc(o.time)}</div></div><div style="text-align:right">${esc(o.shop)}<br>${esc(o.line)}</div></div>
-  <div id="vehs"><div style="font-weight:700;margin-bottom:6px">請先核對車型與顏色</div>
-  ${o.groups.map(g => `<div class="veh">${PHD[g.img] && /^data:image\//.test(PHD[g.img]) ? `<img src="${PHD[g.img]}" data-n="${esc(g.img)}" alt="" style="width:170px;flex:none;border-radius:6px;background:#fff">` : bike(colHex(g.color), 150)}<div><b>${esc(g.car)}　${esc(g.color)}</b>機種碼 ${esc(g.code)}・生產形式 ${esc(g.id)}・${esc(g.year)} 年式・${esc(g.ccode ? '色碼 ' + g.ccode : '色別 ' + g.ck)}<br>共 ${g.items.length} 項</div></div>`).join('')}</div>
-  ${o.note ? `<div style="margin:10px 0"><b>備註：</b>${esc(o.note)}</div>` : ''}
-  <div class="url"><b>暫存網址</b>（保留 30 天，打開即可看料號叫料）<br>${esc(o.url)}</div>
-  ${o.groups.map(g => `<div style="font-weight:700;margin:14px 0 4px">${esc(g.car)} ${esc(g.code)}・${esc(g.color)}</div><table><thead><tr><th>#</th><th>料號</th><th>俗稱</th><th>原廠品名</th><th>圖號</th><th style="text-align:right">數量</th></tr></thead><tbody>
-  ${g.items.map((i, n) => `<tr><td>${n + 1}</td><td style="font-family:'Barlow Condensed',sans-serif;font-size:15px;white-space:nowrap">${esc(i.pn)}</td><td>${esc(i.alias)}</td><td>${esc(i.name)}</td><td>${esc(i.fig)} ${esc(i.figName)}</td><td style="text-align:right;font-weight:700">${i.qty}</td></tr>`).join('')}</tbody></table>`).join('')}
-  <div style="margin-top:24px;font-size:11px;color:#777">本叫料單不含價格，價格以本公司實際報價為準。金旺昇車業有限公司為山葉機車授權經銷商，本系統僅供合作車行使用。</div></div>`;
-}
-async function renderPdf() {
-  const c = await html2canvas($('#slip'), { scale: 2, backgroundColor: '#fff' });
-  const { jsPDF } = window.jspdf, pdf = new jsPDF('p', 'mm', 'a4'), W = 210, H = 297, ph = c.width * H / W;
-  for (let y = 0, first = true; y < c.height; y += ph, first = false) {
-    const h = Math.min(ph, c.height - y), cv = document.createElement('canvas');
-    cv.width = c.width; cv.height = h; cv.getContext('2d').drawImage(c, 0, y, c.width, h, 0, 0, c.width, h);
-    if (!first) pdf.addPage();
-    pdf.addImage(cv.toDataURL('image/jpeg', .85), 'JPEG', 0, 0, W, h * W / c.width);
-  }
-  return pdf.output('datauristring').split(',')[1];
 }
 // LINE 卡片最上面的車色照片（轉成 JPEG，LINE 不吃 webp）
 function heroJpg(im) {
@@ -247,29 +226,64 @@ function heroJpg(im) {
 }
 async function submit(gs) {
   const msg = $('#sendmsg'), ok = $('#ok'); msg.hidden = false; ok.disabled = true;
-  const d = new Date(), z = n => String(n).padStart(2, '0');
-  const oid = crypto.randomUUID();
-  const o = { id: oid, url: new URL('order.html?id=' + oid, location.href.split('#')[0].split('?')[0]).href, shop: me.shop_name, line: me.line_name, time: `${d.getFullYear()}/${z(d.getMonth() + 1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`, note: $('#note').value.trim(), groups: gs };
   try {
-    msg.textContent = '產生叫料單 PDF…';
+    msg.textContent = '準備車色照片…';
     await photos(gs.map(g => g.img));
-    for (const g of gs) await photoData(g.img);
-    $('#slipbox').innerHTML = slip(o);
-    await Promise.all([...document.querySelectorAll('#slipbox img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
     const pics = {};
-    for (const im of document.querySelectorAll('#vehs img[data-n]')) { const j = heroJpg(im); if (j) pics[im.dataset.n] = j; }
-    const pdf = await renderPdf();
+    for (const g of gs) {
+      if (!g.img || pics[g.img]) continue;
+      const d = await photoData(g.img); if (!d) continue;
+      const im = new Image(); im.src = d;
+      try { await im.decode(); } catch (e) { continue; }
+      const j = heroJpg(im); if (j) pics[g.img] = j;
+    }
     msg.textContent = '傳送中…';
-    const r = await api({ action: 'submit', id: oid, ...AUTH, note: o.note, groups: gs.map(g => ({ ...g, items: g.items.map(i => ({ pn: i.pn, qty: i.qty, name: i.name, alias: i.alias, fig: i.fig, figName: i.figName })) })), pdf_b64: pdf, photos_b64: pics });
-    lastOrder = { ...o, ...r }; cart.clear(); $('#dlg').innerHTML = ''; go('done');
-  } catch (e) { msg.textContent = '送出失敗，請再按一次確認送出。（' + (e.code || e.message) + '）'; ok.disabled = false; }
+    const r = await api({ action: 'submit', id: crypto.randomUUID(), ...AUTH, note: $('#note').value.trim(), groups: gs.map(g => ({ ...g, items: g.items.map(i => ({ pn: i.pn, qty: i.qty, name: i.name, alias: i.alias, fig: i.fig, figName: i.figName, ref: i.ref })) })), photos_b64: pics });
+    lastOrder = r; cart.clear(); $('#dlg').innerHTML = ''; go('done');
+  } catch (e) { msg.textContent = '送出失敗，請再按一次。（' + (e.code || e.message) + '）'; ok.disabled = false; }
 }
+const closeBtn = () => window.liff && liff.isInClient && liff.isInClient() ? '<button class="btn" id="close">關閉</button>' : '';
+function bindClose() { const cl = $('#close'); if (cl) cl.onclick = () => liff.closeWindow(); }
 function done() {
   const o = lastOrder, a = $('#app');
-  a.innerHTML = `<h1>叫料單已送出</h1><p class="lead">單號 ${esc(o.order_no)}。我們已收到，也傳了一份到您的 LINE，請核對最上面的<b>車型與顏色</b>是否正確，有錯請直接在 LINE 回覆我們。</p>
-    <div class="acts" style="justify-content:flex-start"><a class="btn pri" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.order_url)}">查看叫料單</a><button class="btn" id="again">再叫一單</button>${window.liff && liff.isInClient && liff.isInClient() ? '<button class="btn" id="close">關閉</button>' : ''}</div>`;
+  if (o.msg) { a.innerHTML = o.msg; bindClose(); const ag = $('#again'); if (ag) ag.onclick = () => go('cars', { car: null, code: null, form: null }); return; }
+  a.innerHTML = `<h1>請到 LINE 核對叫料單</h1><p class="lead">單號 ${esc(o.order_no)}。我們傳了一張<b>核對卡</b>到您的 LINE，請看車型、顏色和材料有沒有錯：</p>
+    <p class="lead">沒問題就按「<b>確認無誤送單</b>」，我們才會收到；有錯就按「<b>刪掉重填</b>」，材料會帶回來讓您修改。</p>
+    <div class="acts" style="justify-content:flex-start">${closeBtn()}<button class="btn" id="again">再叫一單</button></div>`;
   $('#again').onclick = () => go('cars', { car: null, code: null, form: null });
-  const cl = $('#close'); if (cl) cl.onclick = () => liff.closeWindow();
+  bindClose();
+}
+// 從 LINE 核對卡按鈕打開：?act=confirm|cancel&id=...
+async function handleAct() {
+  const q = new URLSearchParams(location.search), act = q.get('act'), id = q.get('id') || '';
+  if (!['confirm', 'cancel'].includes(act) || !/^[0-9a-f-]{36}$/.test(id)) return false;
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  const a = $('#app'); a.innerHTML = '<div class="spin"></div>';
+  let r;
+  try { r = await api({ action: act, id, ...AUTH }); }
+  catch (e) { lastOrder = { msg: `<div class="center"><h1>找不到這張叫料單</h1><p class="lead">可能不是用這個 LINE 帳號送出的。</p>${closeBtn()}</div>` }; go('done'); return true; }
+  const no = esc(r.order_no);
+  if (act === 'confirm') {
+    lastOrder = { msg: r.ok
+      ? `<div class="center"><h1>已送單</h1><p class="lead">單號 ${no} 已送到金旺昇，我們叫好料會再用 LINE 傳交貨單給您。</p><div class="acts">${closeBtn()}<button class="btn" id="again">再叫一單</button></div></div>`
+      : `<div class="center"><h1>這張單${r.status === '已取消' ? '已經刪掉了' : '已經送出過了'}</h1><p class="lead">單號 ${no}（${esc(r.status)}）。</p><div class="acts">${closeBtn()}<button class="btn" id="again">再叫一單</button></div></div>` };
+    go('done'); return true;
+  }
+  if (!r.ok && r.status !== '已取消') {
+    lastOrder = { msg: `<div class="center"><h1>這張單已經送出，不能刪了</h1><p class="lead">單號 ${no}（${esc(r.status)}）。要修改請直接在 LINE 跟我們說。</p>${closeBtn()}</div>` };
+    go('done'); return true;
+  }
+  // 刪掉重填：把原本的材料放回購物車
+  cart.clear();
+  for (const g of r.groups || []) {
+    const ck = g.ck || 'A';
+    for (const i of g.items) cart.set(g.id + ':' + ck + '|' + i.pn + '|' + i.fig + '|' + (i.ref || ''), { form: g.id, ck, fig: i.fig, figName: i.figName, ref: i.ref || '', pn: i.pn, name: i.name, alias: i.alias, qty: i.qty });
+  }
+  go('cars', { car: null, code: null, form: null });
+  if (cart.size) review();
+  const box = document.querySelector('#dlg .box .lead');
+  if (box) box.innerHTML = `<b>單號 ${no} 已刪掉。</b>原本的材料都帶回來了，可以移除、或按「繼續選材料」加料後再送出。`;
+  return true;
 }
 
 $('#viewcart').onclick = review; $('#send').onclick = review;
