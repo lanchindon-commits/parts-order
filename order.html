@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="app.css">
 <style>
 .price{width:96px;min-height:40px;font:inherit;font-size:17px;text-align:right;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.staff .pn{font-size:15px;white-space:nowrap}
 .price.bad{border-color:var(--acc);outline:2px solid var(--acc)}
 .sum{display:flex;justify-content:flex-end;gap:14px;align-items:baseline;margin:18px 0 6px;font-size:18px}
 .sum b{font-size:30px}
@@ -50,10 +51,10 @@ function show(o, staff) {
   ${o.note ? `<p class="confirm">${esc(o.note)}</p>` : ''}
   <div class="acts" style="justify-content:flex-start"><button class="btn" id="cp">複製全部料號＋數量</button>${o.delivery_pdf && okImg(o.delivery_pdf) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.delivery_pdf)}">交貨單 PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>
   ${o.groups.map((g, gi) => `<div class="veh" style="display:flex;gap:16px;align-items:center;border:3px solid var(--acc);border-radius:10px;padding:10px 14px;margin:20px 0 8px">${okImg(g.photo) ? `<img src="${esc(g.photo)}" alt="車色照片" style="width:150px;flex:none;border-radius:8px;background:#fff">` : bike(colHex(g.color), 120)}<div><b style="font-size:22px">${esc(g.car)}　${esc(g.color)}</b><div class="num">${vehLine(g)}</div></div></div>
-  <div class="scroll"><table class="staff"><thead><tr><th>叫了</th><th>料號</th><th>品名</th><th>數量</th><th style="text-align:right">單價</th><th style="text-align:right">小計</th></tr></thead><tbody>
-  ${g.items.map((i, ii) => { const dk = gi + '|' + ii + '|' + i.pn; return `<tr><td><input type="checkbox" class="chk" data-k="${esc(dk)}" ${done[dk] ? 'checked' : ''} aria-label="已叫 ${esc(i.pn)}"></td><td class="pn">${esc(i.pn)}</td><td><span class="alias">${esc(i.alias)}</span><div class="orig">${esc(i.name)}</div></td><td class="num" style="font-size:18px">${i.qty}</td>
+  <div class="scroll"><table class="staff"><thead><tr><th>叫了</th><th>料號</th><th>品名</th><th>數量</th><th style="text-align:right">單價</th><th class="hide-s" style="text-align:right">小計</th></tr></thead><tbody>
+  ${g.items.map((i, ii) => { const dk = gi + '|' + ii + '|' + i.pn; return `<tr><td><input type="checkbox" class="chk" data-k="${esc(dk)}" ${done[dk] ? 'checked' : ''} aria-label="已叫 ${esc(i.pn)}"></td><td class="pn">${esc(i.pn)}</td><td style="min-width:6.5em"><span class="alias">${esc(i.alias)}</span><div class="orig">${esc(i.name)}</div></td><td class="num" style="font-size:18px">${i.qty}</td>
     <td style="text-align:right">${can ? `<input class="price" inputmode="numeric" data-g="${gi}" data-i="${ii}" data-q="${i.qty}" value="${i.price ?? ''}" placeholder="價錢" aria-label="${esc(i.pn)} 單價">` : (i.price != null ? money(i.price) : '-')}</td>
-    <td class="num sub" style="text-align:right;font-size:17px" id="s${gi}-${ii}">${i.price != null ? money(i.price * i.qty) : ''}</td></tr>`; }).join('')}
+    <td class="num sub hide-s" style="text-align:right;font-size:17px" id="s${gi}-${ii}">${i.price != null ? money(i.price * i.qty) : ''}</td></tr>`; }).join('')}
   </tbody></table></div>`).join('')}
   <div class="sum"><span>總價</span><b class="num" id="tot">${o.total != null ? money(o.total) : '-'}</b></div>
   ${can ? `<div class="acts"><button class="btn pri" id="send">${o.status === '已預訂' ? '更新交貨單並重傳給車行' : '送出交貨單給車行'}</button></div><p class="note" id="sendmsg" hidden></p>` : ''}
