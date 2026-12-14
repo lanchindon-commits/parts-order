@@ -100,6 +100,21 @@ async function diagrams() {
 const dgImg = (g, cls) => g.img ? `<img class="${cls}" data-dg="${esc(g.img)}" alt="" loading="lazy">` : '<span class="dgwait"></span>';
 const photoBox = (c, w) => `<span data-ph="${esc(c.img)}" class="phwait"></span>`;
 
+// 引擎號碼前 5 碼＝引擎型式（同一型式可能用在好幾款車），後面流水號跟各型式的起始號碼比對
+function engineHits(raw) {
+  const t = String(raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (t.length < 5) return '<p class="note">請輸入引擎號碼，至少前 5 碼（例如 E32YE）。</p>';
+  const pre = t.slice(0, 5), sn = /^\d+$/.test(t.slice(5)) && t.length > 5 ? +t.slice(5) : null;
+  const start = f => { const m = String(f.engine || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(5).match(/^\d+$/); return m ? +m[0] : 0; };
+  let fs = IDX.filter(f => String(f.engine || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5) === pre);
+  if (!fs.length) return `<p class="note">找不到引擎型式 ${esc(pre)} 的車款。請確認號碼，或改用上面的車款清單找。</p>`;
+  if (sn !== null && fs.some(f => start(f) <= sn)) fs = fs.filter(f => start(f) <= sn);
+  const g = {}; fs.forEach(f => { (g[f.car + '|' + f.code + '|' + f.year] ??= []).push(f); });
+  const keys = Object.keys(g).sort((x, y) => y.split('|')[2] - x.split('|')[2] || x.localeCompare(y, 'zh-Hant'));
+  return `<p class="note">引擎型式 <b class="num">${esc(pre)}</b> 對到 ${keys.length} 個車型年份（同一款引擎可能用在不同車款、不同年份），請依車子外觀選：</p>
+    ${keys.map(k => { const [car, c, y] = k.split('|'), f = g[k][0]; return `<button class="row" data-ek="${esc(k)}"><span><b>${esc(car)}</b>　<span class="num">${esc(c)}</span>　${esc(y)} 年式<br><small style="color:var(--mut)">${esc(f.full || '')}・起始 ${esc(f.engine || '')}</small></span><span>›</span></button>`; }).join('')}`;
+}
+
 // ---------- 畫面 ----------
 function go(v, o = {}) { Object.assign(S, o, { view: v }); render(); scrollTo(0, 0); }
 function crumb() {
@@ -122,11 +137,15 @@ async function render() {
     const cars = {}; IDX.forEach(f => { cars[f.car] = Math.max(cars[f.car] || 0, f.cc); });
     const ccs = ['全部', ...[...new Set(Object.values(cars))].sort((x, y) => x - y).map(c => c + 'cc')];
     const list = Object.keys(cars).filter(n => S.cc === '全部' || cars[n] + 'cc' === S.cc).sort((x, y) => x.localeCompare(y, 'zh-Hant'));
-    a.innerHTML = `<h1>選擇車款</h1><p class="lead">先選排氣量，再點車款。</p>
+    a.innerHTML = `<h1>選擇車款</h1><p class="lead">先選排氣量，再點車款；或輸入引擎號碼直接找車型年份。</p>
+      <form class="search" id="ef"><input id="eq" placeholder="引擎號碼，例如 E32YE-012345" value="${esc(S.eq || '')}" aria-label="引擎號碼" autocapitalize="characters" autocomplete="off"><button class="btn">查車型</button></form><div id="eres">${S.eq ? engineHits(S.eq) : ''}</div>
       <div class="tabs">${ccs.map(c => `<button class="${c === S.cc ? 'on' : ''}" data-cc="${c}">${c}</button>`).join('')}</div>
       <div class="grid">${list.map(n => `<button class="card" data-car="${esc(n)}"><b>${esc(n)}</b><small>${cars[n]}cc・${IDX.filter(f => f.car === n).length} 種型式</small></button>`).join('')}</div>`;
     a.querySelectorAll('[data-cc]').forEach(b => b.onclick = () => go('cars', { cc: b.dataset.cc }));
     a.querySelectorAll('[data-car]').forEach(b => b.onclick = () => go('models', { car: b.dataset.car }));
+    const bindE = () => $('#eres').querySelectorAll('[data-ek]').forEach(b => b.onclick = () => { const [car, c, y] = b.dataset.ek.split('|'); go('colors', { car, code: c, year: y }); });
+    $('#ef').onsubmit = e => { e.preventDefault(); S.eq = $('#eq').value; $('#eres').innerHTML = engineHits(S.eq); bindE(); };
+    bindE();
     return;
   }
   if (v === 'models') {
