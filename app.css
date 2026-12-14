@@ -138,3 +138,4 @@ body:has(#bar:not([hidden])) .toidx{bottom:86px}
 .dgwait{display:block;width:100%;aspect-ratio:3/4;background:#f3f3f1;border-radius:8px}
 img[data-dg]:not([src]){visibility:hidden}
 img.dg:not([src]){min-height:50vh}
+.ehit{margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid var(--line)}.ehit h3{margin:0;font-size:18px}.ehit>small{display:block;color:var(--mut);margin:2px 0 10px}.ehit .ccard{flex-basis:170px}.ehit .ccard b{font-size:16px}

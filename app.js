@@ -111,8 +111,11 @@ function engineHits(raw) {
   if (sn !== null && fs.some(f => start(f) <= sn)) fs = fs.filter(f => start(f) <= sn);
   const g = {}; fs.forEach(f => { (g[f.car + '|' + f.code + '|' + f.year] ??= []).push(f); });
   const keys = Object.keys(g).sort((x, y) => y.split('|')[2] - x.split('|')[2] || x.localeCompare(y, 'zh-Hant'));
-  return `<p class="note">引擎型式 <b class="num">${esc(pre)}</b> 對到 ${keys.length} 個車型年份（同一款引擎可能用在不同車款、不同年份），請依車子外觀選：</p>
-    ${keys.map(k => { const [car, c, y] = k.split('|'), f = g[k][0]; return `<button class="row" data-ek="${esc(k)}"><span><b>${esc(car)}</b>　<span class="num">${esc(c)}</span>　${esc(y)} 年式<br><small style="color:var(--mut)">${esc(f.full || '')}・起始 ${esc(f.engine || '')}</small></span><span>›</span></button>`; }).join('')}`;
+  return `<p class="note">引擎型式 <b class="num">${esc(pre)}</b> 對到 ${keys.length} 個車型年份。同一款引擎會用在不同車款、年份，請對照車子外觀和顏色，直接點那台車的照片：</p>
+    ${keys.map(k => { const [car, c, y] = k.split('|'), fs = g[k], f = fs[0];
+      const cards = fs.flatMap(m => (m.colors && m.colors.length ? m.colors : [colorOf(m, 'A')]).map(cc => ({ m, cc })));
+      return `<div class="ehit"><h3>${esc(car)}　<span class="num">${esc(c)}</span>　${esc(y)} 年式</h3><small>${esc(f.full || '')}${f.ym ? '・' + esc(f.ym.slice(0, 4) + '/' + f.ym.slice(4)) + ' 上市' : ''}</small>
+        <div class="colors">${cards.map(({ m, cc }) => `<button class="ccard" data-ef="${esc(m.id)}" data-eck="${esc(cc.k)}">${photoBox(cc)}<b>${esc(cc.color)}</b><small class="num">${esc(m.id)}・${esc(cc.k)} 色</small></button>`).join('')}</div></div>`; }).join('')}`;
 }
 
 // ---------- 畫面 ----------
@@ -143,7 +146,11 @@ async function render() {
       <div class="grid">${list.map(n => `<button class="card" data-car="${esc(n)}"><b>${esc(n)}</b><small>${cars[n]}cc・${IDX.filter(f => f.car === n).length} 種型式</small></button>`).join('')}</div>`;
     a.querySelectorAll('[data-cc]').forEach(b => b.onclick = () => go('cars', { cc: b.dataset.cc }));
     a.querySelectorAll('[data-car]').forEach(b => b.onclick = () => go('models', { car: b.dataset.car }));
-    const bindE = () => $('#eres').querySelectorAll('[data-ek]').forEach(b => b.onclick = () => { const [car, c, y] = b.dataset.ek.split('|'); go('colors', { car, code: c, year: y }); });
+    const bindE = () => {
+      const r = $('#eres');
+      r.querySelectorAll('[data-ef]').forEach(b => b.onclick = () => { const m = meta(b.dataset.ef); go('catalog', { car: m.car, code: m.code, year: m.year, form: m.id, ck: b.dataset.eck, fig: null, q: '', fc: '全部', lastFig: null }); });
+      photos([...r.querySelectorAll('[data-ph]')].map(e => e.dataset.ph));
+    };
     $('#ef').onsubmit = e => { e.preventDefault(); S.eq = $('#eq').value; $('#eres').innerHTML = engineHits(S.eq); bindE(); };
     bindE();
     return;
