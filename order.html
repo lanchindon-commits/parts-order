@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>叫料單｜金旺昇</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=202612240830">
+<link rel="stylesheet" href="app.css?v=202612240900">
 <style>
 .price{width:96px;min-height:40px;font:inherit;font-size:17px;text-align:right;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .staff .pn{font-size:15px;white-space:nowrap}
@@ -28,7 +28,7 @@
 <div id="slipbox"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="common.js?v=202612240830"></script>
+<script src="common.js?v=202612240900"></script>
 <script>
 {
 const $ = s => document.querySelector(s), a = $('#app');
@@ -51,7 +51,7 @@ function show(o, staff, techs) {
   const can = staff && (o.status === '待叫料' || o.status === '已預訂');
   const st = ST[o.status] || [o.status, ''];
   a.innerHTML = `<h1>叫料單 ${esc(o.order_no)}<span class="st ${st[1]}">${esc(st[0])}</span></h1>
-  <p class="lead">${esc(o.shop_name)}・叫貨人 ${esc(o.line_name)}・${esc(fmt(o.created_at))}・共 ${o.item_count} 項</p>
+  <p class="lead">${esc(o.shop_name)}・叫貨人 ${esc(o.line_name)}・${esc(fmt(o.created_at))}・共 ${o.item_count} 項${o.technician ? `・叫料技師 ${esc(o.technician)}` : ''}</p>
   ${o.note ? `<p class="confirm">${esc(o.note)}</p>` : ''}
   <div class="acts" style="justify-content:flex-start"><button class="btn" id="cp">複製全部料號＋數量</button>${o.delivery_pdf && okImg(o.delivery_pdf) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.delivery_pdf)}">交貨單 PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>
   ${o.groups.map((g, gi) => `<div class="veh" style="display:flex;gap:16px;align-items:center;border:3px solid var(--acc);border-radius:10px;padding:10px 14px;margin:20px 0 8px">${okImg(g.photo) ? `<img src="${esc(g.photo)}" alt="車色照片" style="width:150px;flex:none;border-radius:8px;background:#fff">` : ''}<div><b style="font-size:22px">${esc(g.car)}　${esc(g.color)}</b><div class="num">${vehLine(g)}</div></div></div>
@@ -95,7 +95,7 @@ function show(o, staff, techs) {
     const prices = o.groups.map((g, gi) => g.items.map((_, ii) => val(ins.find(el => +el.dataset.g === gi && +el.dataset.i === ii))));
     try {
       msg.textContent = '產生交貨單 PDF…';
-      const pdf = await deliveryPdf(o, prices);
+      const pdf = await deliveryPdf(o, prices, tech.value);
       msg.textContent = '傳送中…';
       await api({ action: 'price', id, k, technician: tech.value, prices, pdf_b64: pdf });
       msg.textContent = '已送出，車行會收到交貨單。';
@@ -104,13 +104,14 @@ function show(o, staff, techs) {
   };
 }
 
-// 交貨單 PDF：車行、叫貨人、叫貨日期、車型顏色、料號、品名、數量、單價、小計、總價
-async function deliveryPdf(o, prices) {
+// 交貨單 PDF：車行、叫貨人、叫貨日期、叫料技師（車行找窗口用）、車型顏色、料號、品名、數量、單價、小計、總價
+async function deliveryPdf(o, prices, technician) {
   let tot = 0;
   const today = fmt(new Date());
   $('#slipbox').innerHTML = `<div id="slip"><div class="hd"><div><h3>交貨單</h3><div>單號 ${esc(o.order_no)}</div></div><div style="text-align:right"><b>金旺昇車業有限公司</b><br>開單 ${esc(today)}</div></div>
   <table style="margin-bottom:12px"><tbody><tr><td style="width:90px;color:#555">車行</td><td><b>${esc(o.shop_name)}</b></td><td style="width:90px;color:#555">叫貨人</td><td>${esc(o.line_name)}</td></tr>
-  <tr><td style="color:#555">叫貨日期</td><td>${esc(fmt(o.created_at))}</td><td style="color:#555">項數</td><td>${o.item_count} 項</td></tr></tbody></table>
+  <tr><td style="color:#555">叫貨日期</td><td>${esc(fmt(o.created_at))}</td><td style="color:#555">項數</td><td>${o.item_count} 項</td></tr>
+  <tr><td style="color:#555">叫料技師</td><td colspan="3"><b>${esc(technician)}</b></td></tr></tbody></table>
   ${o.groups.map((g, gi) => `<div class="veh">${okImg(g.photo) ? `<img src="${esc(g.photo)}" crossorigin="anonymous" alt="" style="width:150px;flex:none;border-radius:6px;background:#fff">` : ''}<div><b>${esc(g.car)}　${esc(g.color)}</b>${vehLine(g)}</div></div>
   <table><thead><tr><th>#</th><th>料號</th><th>產品名稱</th><th style="text-align:right">數量</th><th style="text-align:right">單價</th><th style="text-align:right">小計</th></tr></thead><tbody>
   ${g.items.map((i, ii) => { const p = prices[gi][ii], s = p * i.qty; tot += s; return `<tr><td>${ii + 1}</td><td style="white-space:nowrap">${esc(i.pn)}</td><td>${esc(i.alias || i.name)}${i.alias && i.name && i.alias !== i.name ? `<div style="color:#777;font-size:11px">${esc(i.name)}</div>` : ''}</td><td style="text-align:right">${i.qty}</td><td style="text-align:right">${money(p)}</td><td style="text-align:right">${money(s)}</td></tr>`; }).join('')}</tbody></table>`).join('')}
