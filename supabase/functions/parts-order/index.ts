@@ -182,10 +182,9 @@ Deno.serve(async (req: Request) => {
       if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: "id" }, 400);
       const r = await rest(`parts_shop_orders?id=eq.${id}&expires_at=gt.${new Date().toISOString()}&select=id,order_no,line_name,shop_name,note,groups,item_count,pdf_path,status,created_at,expires_at,staff_token,total,delivery_pdf,priced_at,confirmed_at,technician`);
       if (!r?.[0]) return json({ error: "not_found" }, 404);
-      const { staff_token, technician, ...o } = r[0];
-      // 叫料技師是內部資料，只給有 staff_token 的人看
-      if (str(body.k, 36) !== staff_token) return json({ ok: true, order: o, staff: false });
-      return json({ ok: true, order: { ...o, technician }, staff: true, technicians: TECHNICIANS });
+      const { staff_token, ...o } = r[0];
+      const staff = str(body.k, 36) === staff_token;
+      return json({ ok: true, order: o, staff, technicians: staff ? TECHNICIANS : undefined });
     }
 
     // 我們在叫料單頁填好價錢 → 存起來、交貨單 PDF、推給車行
@@ -212,7 +211,7 @@ Deno.serve(async (req: Request) => {
       if (pdf) pdfUrl = await upload(`${id}/delivery_${o.order_no}.pdf`, b64(pdf), "application/pdf") + `?v=${Date.now()}`;
       const again = o.status === "已預訂";
       await rest(`parts_shop_orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ groups: o.groups, total, delivery_pdf: pdfUrl || null, status: "已預訂", technician, priced_at: new Date().toISOString() }) });
-      const rows = [row("車行", o.shop_name), row("單號", o.order_no), row("項數", `${o.item_count} 項`), row("總價", money(total))];
+      const rows = [row("車行", o.shop_name), row("單號", o.order_no), row("項數", `${o.item_count} 項`), row("總價", money(total)), row("叫料技師", technician)];
       const b = pdfUrl ? [btn("交貨單 PDF", pdfUrl, true)] : [];
       const to = o.line_user_id === "DEV-TEST" && DEV_KEY ? GROUP_ID : o.line_user_id;
       const s = await push(to, [{ type: "flex", altText: `您的材料已完成預訂：${o.order_no}`, contents: bubble(again ? "交貨單已更新" : "您的材料已完成預訂", "貨到會再通知您", rows, b, tops(o.groups), heroOf(o.groups)) }]);
