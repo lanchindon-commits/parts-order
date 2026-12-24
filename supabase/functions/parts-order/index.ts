@@ -291,7 +291,7 @@ Deno.serve(async (req: Request) => {
       const mine = [row("車行", o.shop_name), row("項數", `${o.item_count} 項`), row("單號", o.order_no)];
       if (o.note) mine.push(row("備註", o.note));
       const s = await push(to, [g.ok
-        ? { type: "flex", altText: `叫料單已送出：${o.order_no}`, contents: bubble("✅ 叫料單已送出", "金旺昇已收到，材料訂好會再通知您", mine, [], tops(o.groups)) }
+        ? { type: "flex", altText: `叫料單已送出：${o.order_no}`, contents: bubble("✅ 叫料單已送出", "我們會盡快為您備料 請您耐心等候", mine, [], tops(o.groups)) }
         : { type: "text", text: `叫料單 ${o.order_no} 已存檔，但通知金旺昇時出了問題，麻煩您直接在這裡傳訊息跟我們說一聲。` }]);
       return json({ ok: true, status: "待叫料", order_no: o.order_no, pushed_group: g.ok, pushed_shop: s.ok });
     }
