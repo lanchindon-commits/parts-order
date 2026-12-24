@@ -286,7 +286,14 @@ Deno.serve(async (req: Request) => {
       if (o.note) rows.push(row("備註", o.note));
       const g = await push(GROUP_ID, [{ type: "flex", altText: `新叫料單：${o.shop_name} ${o.groups[0].car} ${o.groups[0].color} ${o.item_count} 項`,
         contents: bubble("新叫料單", `單號 ${o.order_no}・請核對車型顏色後叫料`, rows, [btn("打開叫料單", `${SITE}order.html?id=${id}&k=${o.staff_token}`, true)], tops(o.groups), heroOf(o.groups)) }]);
-      return json({ ok: true, status: "待叫料", order_no: o.order_no, pushed_group: g.ok });
+      // 回覆車行：叫料單已送出（群組沒收到時改請車行直接聯絡，避免漏單）
+      const to = o.line_user_id === "DEV-TEST" && DEV_KEY ? GROUP_ID : o.line_user_id;
+      const mine = [row("車行", o.shop_name), row("項數", `${o.item_count} 項`), row("單號", o.order_no)];
+      if (o.note) mine.push(row("備註", o.note));
+      const s = await push(to, [g.ok
+        ? { type: "flex", altText: `叫料單已送出：${o.order_no}`, contents: bubble("✅ 叫料單已送出", "金旺昇已收到，材料訂好會再通知您", mine, [], tops(o.groups)) }
+        : { type: "text", text: `叫料單 ${o.order_no} 已存檔，但通知金旺昇時出了問題，麻煩您直接在這裡傳訊息跟我們說一聲。` }]);
+      return json({ ok: true, status: "待叫料", order_no: o.order_no, pushed_group: g.ok, pushed_shop: s.ok });
     }
 
     if (action === "submit") {
