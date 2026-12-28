@@ -6,10 +6,14 @@
 <meta name="robots" content="noindex,nofollow">
 <title>叫料單｜金旺昇</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=202612240900">
+<link rel="stylesheet" href="app.css?v=202612281030">
 <style>
 .price{width:96px;min-height:40px;font:inherit;font-size:17px;text-align:right;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .staff .pn{font-size:15px;white-space:nowrap}
+.staff th{white-space:nowrap}
+.staff .nm{min-width:6.5em}
+.staff .sub{text-align:right;font-size:17px;white-space:nowrap}
+@media(max-width:600px){.staff th,.staff td{padding-left:3px;padding-right:3px}.staff .nm{min-width:4.5em}.staff .price{width:62px;font-size:16px;padding:4px 6px}.staff .sub{font-size:16px}}
 .price.bad{border-color:var(--acc);outline:2px solid var(--acc)}
 .tech{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin:18px 0 0;font-size:18px}
 .tech i{color:var(--acc);font-style:normal}
@@ -28,7 +32,7 @@
 <div id="slipbox"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="common.js?v=202612240900"></script>
+<script src="common.js?v=202612281030"></script>
 <script>
 {
 const $ = s => document.querySelector(s), a = $('#app');
@@ -55,10 +59,10 @@ function show(o, staff, techs) {
   ${o.note ? `<p class="confirm">${esc(o.note)}</p>` : ''}
   <div class="acts" style="justify-content:flex-start"><button class="btn" id="cp">複製全部料號＋數量</button>${o.delivery_pdf && okImg(o.delivery_pdf) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.delivery_pdf)}">交貨單 PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>
   ${o.groups.map((g, gi) => `<div class="veh" style="display:flex;gap:16px;align-items:center;border:3px solid var(--acc);border-radius:10px;padding:10px 14px;margin:20px 0 8px">${okImg(g.photo) ? `<img src="${esc(g.photo)}" alt="車色照片" style="width:150px;flex:none;border-radius:8px;background:#fff">` : ''}<div><b style="font-size:22px">${esc(g.car)}　${esc(g.color)}</b><div class="num">${vehLine(g)}</div></div></div>
-  <div class="scroll"><table class="staff"><thead><tr><th>叫了</th><th>料號</th><th>品名</th><th>數量</th><th style="text-align:right">單價</th><th class="hide-s" style="text-align:right">小計</th></tr></thead><tbody>
-  ${g.items.map((i, ii) => { const dk = gi + '|' + ii + '|' + i.pn; return `<tr><td><input type="checkbox" class="chk" data-k="${esc(dk)}" ${done[dk] ? 'checked' : ''} aria-label="已叫 ${esc(i.pn)}"></td><td class="pn">${esc(i.pn)}</td><td style="min-width:6.5em"><span class="alias">${esc(i.alias)}</span><div class="orig">${esc(i.name)}</div></td><td class="num" style="font-size:18px">${i.qty}</td>
+  <div class="scroll"><table class="staff"><thead><tr><th>叫了</th><th>料號</th><th>品名</th><th>數量</th><th style="text-align:right">單價</th><th style="text-align:right">總價</th></tr></thead><tbody>
+  ${g.items.map((i, ii) => { const dk = gi + '|' + ii + '|' + i.pn; return `<tr><td><input type="checkbox" class="chk" data-k="${esc(dk)}" ${done[dk] ? 'checked' : ''} aria-label="已叫 ${esc(i.pn)}"></td><td class="pn">${esc(i.pn)}</td><td class="nm"><span class="alias">${esc(i.alias)}</span><div class="orig">${esc(i.name)}</div></td><td class="num" style="font-size:18px">${i.qty}</td>
     <td style="text-align:right">${can ? `<input class="price" inputmode="numeric" data-g="${gi}" data-i="${ii}" data-q="${i.qty}" value="${i.price ?? ''}" placeholder="價錢" aria-label="${esc(i.pn)} 單價">` : (i.price != null ? money(i.price) : '-')}</td>
-    <td class="num sub hide-s" style="text-align:right;font-size:17px" id="s${gi}-${ii}">${i.price != null ? money(i.price * i.qty) : ''}</td></tr>`; }).join('')}
+    <td class="num sub" id="s${gi}-${ii}">${i.price != null ? money(i.price * i.qty) : ''}</td></tr>`; }).join('')}
   </tbody></table></div>`).join('')}
   ${can ? `<div class="tech"><label for="tech">叫料技師 <i>（必填）</i></label><select id="tech" required><option value="">請選擇</option>${techs.map(t => `<option${t === o.technician ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>` : ''}
   <div class="sum"><span>總價</span><b class="num" id="tot">${o.total != null ? money(o.total) : '-'}</b></div>

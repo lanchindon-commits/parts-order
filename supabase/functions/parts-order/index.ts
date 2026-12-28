@@ -7,7 +7,7 @@ const ALLOWED_ORIGIN = "https://lanchindon-commits.github.io";
 const DEV_KEY = ""; // 測試時才填，平常保持空白
 const BUCKET = "parts-order-files";
 // 叫料技師名單（叫料單頁下拉選單用；增減人員改這裡再重新部署）
-const TECHNICIANS = ["清德", "清榮", "順賢", "中寶", "阿光", "阿維", "阿傑"];
+const TECHNICIANS = ["清德", "清榮", "順賢", "中寶", "阿光", "阿維", "阿傑", "尚霖"];
 
 const SB = Deno.env.get("SUPABASE_URL")!;
 const SK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
