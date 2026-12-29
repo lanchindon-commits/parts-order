@@ -44,8 +44,11 @@ function ymmisFill() {
   const nameCol = () => { const i = [...grid().rows[0].cells].findIndex(c => c.textContent.replace(/\s/g, '') === '部品名稱'); return i < 0 ? 3 : i; };
   const nameOf = r => (r.cells[nameCol()] || {}).innerText?.trim() || '';
   const badText = () => norm([...D.querySelectorAll('table')].filter(t => t !== grid() && !t.contains(grid()) && /異常訊息/.test(t.textContent)).map(t => t.textContent).join(' '));
-  const busy = () => !!(window.jQuery && window.jQuery.active);
-  const until = async (f, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) { const v = f(); if (v) return v; } return null; };
+  const busy = () => {
+    if (window.jQuery && window.jQuery.active) return true;
+    try { return window.Sys.WebForms.PageRequestManager.getInstance().get_isInAsyncPostBack(); } catch (e) { return false; }
+  };
+  const until = async (f, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(30)) { const v = f(); if (v) return v; } return null; };
   const put = (el, v) => { el.focus(); el.value = v; for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, { bubbles: true })); el.blur(); };
   const parse = t => {
     const m = new Map(), bad = [];
@@ -90,7 +93,7 @@ function ymmisFill() {
     const save = () => { try { sessionStorage.setItem(PEND, JSON.stringify(S)); } catch (e) {} };
     const mark = v => { S.pend = v; save(); };
     const skip = (it, why) => { S.skip[it.k] = why; mark(null); warn.push(`${it.pn} ${why}`); };
-    const ok = [], warn = bad.map(b => `看不懂，沒帶：${b}`);
+    const ok = [], filled = [], warn = bad.map(b => `看不懂，沒帶：${b}`);
     const show = t => { out.textContent = t + (warn.length ? '\n\n要檢查：\n' + warn.join('\n') : ''); };
     go.disabled = true;
     for (const [n, it] of items.entries()) {
@@ -120,7 +123,6 @@ function ymmisFill() {
         const badBefore = badText().split(it.k).length;
         mark({ k: it.k, idx });
         put(rows()[idx].querySelector('input.partNo'), it.pn);
-        await sleep(300);
         const res = await until(() => {
           if (busy()) return null;
           if (badText().split(it.k).length > badBefore) return 'bad';
@@ -135,8 +137,19 @@ function ymmisFill() {
       if (norm(pnOf(now)) !== it.k) { S.alias[it.k] = norm(pnOf(now)); warn.push(`${it.pn} 被系統換成 ${pnOf(now)}`); }
       const min = +(now.querySelector('.minSaleQty')?.value || 0);
       if (min > it.qty) warn.push(`${it.pn} 最低訂購量是 ${min}，叫料單是 ${it.qty}`);
-      if (await setQty(idx, it.qty)) { if (nameOf(rows()[idx])) ok.push(it.pn); } else warn.push(`${it.pn} 數量沒有填成 ${it.qty}，請自己改`);
+      const qel = now.querySelector('input.ordQty');
+      if (qel.value !== String(it.qty)) { put(qel, it.qty); await sleep(30); await until(() => !busy(), 8000); }
+      filled.push({ it, k: norm(pnOf(rows()[idx] || now)) });
       mark(null);
+    }
+    // 帶的時候不逐列等，最後一次核對全部數量，不對的再補填
+    show('核對數量中…'); await sleep(400); await until(() => !busy(), 8000);
+    for (const { it, k } of filled) {
+      if (stop) return;
+      const idx = rows().findIndex(r => norm(pnOf(r)) === k), r = rows()[idx];
+      if (!r) { warn.push(`${it.pn} 沒有留在單上`); continue; }
+      if (r.querySelector('input.ordQty').value !== String(it.qty) && !await setQty(idx, it.qty)) warn.push(`${it.pn} 數量沒有填成 ${it.qty}，請自己改`);
+      else if (nameOf(rows()[idx])) ok.push(it.pn);
     }
     S.skip = {}; mark(null);
     go.disabled = false;
