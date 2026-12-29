@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>安裝「帶入叫料單」按鈕｜金旺昇</title>
+<style>
+body{font:18px/1.7 "Noto Sans TC","Microsoft JhengHei",sans-serif;max-width:720px;margin:0 auto;padding:32px 20px;color:#1b1d21;background:#fff}
+h1{font-size:28px;margin:0 0 8px}h2{font-size:21px;margin:32px 0 8px}li{margin:6px 0}
+#bm{display:inline-block;padding:14px 26px;border-radius:10px;background:#d9482b;color:#fff;font-weight:700;font-size:20px;text-decoration:none;cursor:grab}
+.note{color:#5b6068;font-size:16px}
+</style>
+</head>
+<body>
+<h1>安裝「帶入叫料單」按鈕</h1>
+<p>電腦版 Chrome 或 Edge 用。每台打訂單的電腦各裝一次，在那台電腦打開這一頁照做就好。</p>
+<h2>安裝</h2>
+<ol>
+<li>按 Ctrl + Shift + B，讓書籤列顯示出來。</li>
+<li>用滑鼠把下面這顆按鈕<b>拖到書籤列</b>放開。</li>
+</ol>
+<p><a id="bm" href="#">帶入叫料單</a></p>
+<p class="note" id="msg">在這一頁直接點它沒有作用，要拖上去。</p>
+<h2>每次使用</h2>
+<ol>
+<li>在同一台電腦打開叫料單，按「複製全部料號＋數量」。</li>
+<li>打開 ymmis 的「訂單輸入」，先把系統公告關掉。</li>
+<li>點書籤列的「帶入叫料單」，再按「開始帶入」。瀏覽器第一次會問能不能讀剪貼簿，按允許。</li>
+<li>核對料號和數量，自己按「訂購」。這顆按鈕不會幫你送出訂單。</li>
+</ol>
+<p class="note">如果帶到一半頁面重新整理，再點一次書籤就會接著帶，已經在單上的料號不會重複加。</p>
+<script>
+// 整段會變成書籤，在 ymmis 訂單輸入頁執行；必須自成一體，不能用到外面的變數。
+function ymmisFill() {
+  const D = document, $ = s => D.querySelector(s), PEND = 'jws-fill-pending';
+  const old = $('#jws-fill'); if (old) old.remove();
+  const grid = () => $('table[id$="gvPartslst"]');
+  if (!grid()) { alert('請先打開 ymmis 的「訂單輸入」頁，再點這個書籤。'); return; }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const rows = () => [...grid().rows].filter(r => r.querySelector('input.partNo'));
+  const pnOf = r => r.querySelector('input.partNo').value;
+  const nameCol = () => { const i = [...grid().rows[0].cells].findIndex(c => c.textContent.replace(/\s/g, '') === '部品名稱'); return i < 0 ? 3 : i; };
+  const nameOf = r => (r.cells[nameCol()] || {}).innerText?.trim() || '';
+  const badText = () => norm([...D.querySelectorAll('table')].filter(t => t !== grid() && !t.contains(grid()) && /異常訊息/.test(t.textContent)).map(t => t.textContent).join(' '));
+  const busy = () => {
+    if (window.jQuery && window.jQuery.active) return true;
+    try { return window.Sys.WebForms.PageRequestManager.getInstance().get_isInAsyncPostBack(); } catch (e) { return false; }
+  };
+  const until = async (f, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(30)) { const v = f(); if (v) return v; } return null; };
+  const put = (el, v) => { el.focus(); el.value = v; for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, { bubbles: true })); el.blur(); };
+  const parse = t => {
+    const m = new Map(), bad = [];
+    for (const line of t.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const [pn, q, ...rest] = line.trim().split(/\s+/);
+      if (rest.length || !/^[A-Z0-9-]{8,15}$/i.test(pn) || !/^[1-9]\d{0,3}$/.test(q || '')) { bad.push(line.trim().slice(0, 40)); continue; }
+      const k = norm(pn), o = m.get(k); if (o) o.qty += +q; else m.set(k, { pn, k, qty: +q });
+    }
+    return { items: [...m.values()], bad };
+  };
+
+  const box = D.createElement('div'); box.id = 'jws-fill';
+  box.style.cssText = 'position:fixed;right:20px;top:80px;z-index:2147483647;width:380px;max-height:80vh;overflow:auto;background:#fff;color:#1b1d21;border:3px solid #d9482b;border-radius:12px;padding:16px;font:16px/1.6 "Microsoft JhengHei",sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.3)';
+  box.innerHTML = '<b style="font-size:19px">帶入叫料單</b><textarea style="display:block;width:100%;box-sizing:border-box;height:130px;margin:8px 0;font:15px monospace" placeholder="讀不到剪貼簿時，在這裡按 Ctrl+V 貼上"></textarea><button type="button" style="padding:8px 18px;background:#d9482b;color:#fff;border:0;border-radius:8px;font:inherit">開始帶入</button> <button type="button" style="padding:8px 18px;border:1px solid #aaa;background:#fff;border-radius:8px;font:inherit">關閉</button><div style="margin-top:10px;white-space:pre-wrap"></div>';
+  D.body.append(box);
+  const ta = box.querySelector('textarea'), [go, close] = box.querySelectorAll('button'), out = box.querySelector('div');
+  let stop = false;
+  close.onclick = () => { stop = true; box.remove(); };
+  const count = () => { const p = parse(ta.value); out.textContent = p.items.length ? `讀到 ${p.items.length} 個料號。` + (p.bad.length ? `\n看不懂的行：\n${p.bad.join('\n')}` : '') : '還沒有料號。請先在叫料單按「複製全部料號＋數量」。'; };
+  ta.oninput = count;
+  (async () => { try { ta.value = await navigator.clipboard.readText(); } catch (e) { ta.focus(); } count(); })();
+
+  const setQty = async (idx, qty) => {
+    for (let n = 0; n < 3; n++) {
+      const el = rows()[idx]?.querySelector('input.ordQty'); if (!el) return false;
+      if (el.value !== String(qty)) put(el, qty);
+      await sleep(300); await until(() => !busy(), 8000);
+      if (rows()[idx]?.querySelector('input.ordQty')?.value === String(qty)) return true;
+    }
+    return false;
+  };
+
+  const run = async () => {
+    const agree = $('#btnClauseAgree');
+    if (agree && agree.getClientRects().length && getComputedStyle(agree).visibility !== 'hidden') { out.textContent = '請先看完系統公告並關掉，再按「開始帶入」。'; return; }
+    const { items, bad } = parse(ta.value);
+    if (!items.length) { count(); return; }
+    // 記在分頁裡：正在填哪一項、哪些已判定帶不進去、哪些被系統換成新料號（頁面重新整理後才能接著帶、不重複加）
+    let S = {}; try { S = JSON.parse(sessionStorage.getItem(PEND) || '{}'); } catch (e) {}
+    S.skip = S.skip || {}; S.alias = S.alias || {};
+    const save = () => { try { sessionStorage.setItem(PEND, JSON.stringify(S)); } catch (e) {} };
+    const mark = v => { S.pend = v; save(); };
+    const skip = (it, why) => { S.skip[it.k] = why; mark(null); warn.push(`${it.pn} ${why}`); };
+    const ok = [], filled = [], warn = bad.map(b => `看不懂，沒帶：${b}`);
+    const show = t => { out.textContent = t + (warn.length ? '\n\n要檢查：\n' + warn.join('\n') : ''); };
+    go.disabled = true;
+    for (const [n, it] of items.entries()) {
+      if (stop) return;
+      show(`帶入中 ${n + 1}/${items.length}：${it.pn}`);
+      if (S.skip[it.k]) { warn.push(`${it.pn} ${S.skip[it.k]}`); continue; }
+      const resume = S.pend && S.pend.k === it.k;
+      const find = k => k ? rows().findIndex(r => norm(pnOf(r)) === k) : -1;
+      let idx = find(it.k); if (idx < 0) idx = find(S.alias[it.k]);
+      if (idx < 0 && resume) {
+        const r = rows()[S.pend.idx];
+        if (r && pnOf(r).trim()) idx = S.pend.idx; else { skip(it, '沒有留在單上，可能是異常料號'); continue; }
+      }
+      if (idx >= 0 && !resume) {
+        const q = rows()[idx].querySelector('input.ordQty').value;
+        if (q === String(it.qty)) ok.push(it.pn); else warn.push(`${it.pn} 原本就在單上，數量 ${q}，叫料單是 ${it.qty}，沒有改`);
+        continue;
+      }
+      if (idx < 0) {
+        const free = () => rows().findIndex(r => !pnOf(r).trim());
+        idx = free();
+        if (idx < 0) {
+          const add = $('[id$="btnAddNew"]');
+          if (add) { add.click(); await until(() => free() >= 0 && !busy(), 15000); idx = free(); }
+          if (idx < 0) { warn.push(`${it.pn} 沒有空白列可填，後面的也還沒帶`); break; }
+        }
+        const badBefore = badText().split(it.k).length;
+        mark({ k: it.k, idx });
+        put(rows()[idx].querySelector('input.partNo'), it.pn);
+        const res = await until(() => {
+          if (busy()) return null;
+          if (badText().split(it.k).length > badBefore) return 'bad';
+          const r = rows()[idx]; return r && nameOf(r) ? 'ok' : null;
+        }, 15000);
+        if (stop) return;
+        if (res === 'bad') { skip(it, '系統列為異常料號'); continue; }
+        if (!res) warn.push(`${it.pn} 等不到部品名稱，請自己確認這一列`);
+      }
+      const now = rows()[idx];
+      if (!now || !pnOf(now)) { skip(it, '沒有留在單上，可能是異常料號'); continue; }
+      if (norm(pnOf(now)) !== it.k) { S.alias[it.k] = norm(pnOf(now)); warn.push(`${it.pn} 被系統換成 ${pnOf(now)}`); }
+      const min = +(now.querySelector('.minSaleQty')?.value || 0);
+      if (min > it.qty) warn.push(`${it.pn} 最低訂購量是 ${min}，叫料單是 ${it.qty}`);
+      const qel = now.querySelector('input.ordQty');
+      if (qel.value !== String(it.qty)) { put(qel, it.qty); await sleep(30); await until(() => !busy(), 8000); }
+      filled.push({ it, k: norm(pnOf(rows()[idx] || now)) });
+      mark(null);
+    }
+    // 帶的時候不逐列等，最後一次核對全部數量，不對的再補填
+    show('核對數量中…'); await sleep(400); await until(() => !busy(), 8000);
+    for (const { it, k } of filled) {
+      if (stop) return;
+      const idx = rows().findIndex(r => norm(pnOf(r)) === k), r = rows()[idx];
+      if (!r) { warn.push(`${it.pn} 沒有留在單上`); continue; }
+      if (r.querySelector('input.ordQty').value !== String(it.qty) && !await setQty(idx, it.qty)) warn.push(`${it.pn} 數量沒有填成 ${it.qty}，請自己改`);
+      else if (nameOf(rows()[idx])) ok.push(it.pn);
+    }
+    S.skip = {}; mark(null);
+    go.disabled = false;
+    show(`完成：${ok.length}/${items.length} 項已在單上。\n請核對後自己按「訂購」。`);
+  };
+  go.onclick = () => run().catch(e => { go.disabled = false; out.textContent = '中斷了：' + e.message + '\n再按一次會接著帶。'; });
+}
+const bm = document.getElementById('bm');
+bm.href = 'javascript:' + encodeURIComponent('(' + ymmisFill.toString() + ')();');
+bm.onclick = e => { e.preventDefault(); document.getElementById('msg').textContent = '請用滑鼠按住這顆按鈕，拖到上方書籤列。'; };
+</script>
+</body>
+</html>
