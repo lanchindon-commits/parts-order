@@ -57,7 +57,7 @@ function show(o, staff, techs) {
   a.innerHTML = `<h1>叫料單 ${esc(o.order_no)}<span class="st ${st[1]}">${esc(st[0])}</span></h1>
   <p class="lead">${esc(o.shop_name)}・叫貨人 ${esc(o.line_name)}・${esc(fmt(o.created_at))}・共 ${o.item_count} 項${o.technician ? `・叫料技師 ${esc(o.technician)}` : ''}</p>
   ${o.note ? `<p class="confirm">${esc(o.note)}</p>` : ''}
-  <div class="acts" style="justify-content:flex-start"><button class="btn" id="cp">複製全部料號＋數量</button>${o.delivery_pdf && okImg(o.delivery_pdf) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.delivery_pdf)}">交貨單 PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>
+  <div class="acts" style="justify-content:flex-start"><button class="btn" id="cp">複製全部料號＋數量</button>${o.delivery_pdf && okImg(o.delivery_pdf) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.delivery_pdf)}">交貨單 PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>${staff ? '<p class="ph"><a href="ymmis.html" target="_blank" rel="noopener">安裝「帶入叫料單」按鈕（每台電腦裝一次）</a></p>' : ''}
   ${o.groups.map((g, gi) => `<div class="veh" style="display:flex;gap:16px;align-items:center;border:3px solid var(--acc);border-radius:10px;padding:10px 14px;margin:20px 0 8px">${okImg(g.photo) ? `<img src="${esc(g.photo)}" alt="車色照片" style="width:150px;flex:none;border-radius:8px;background:#fff">` : ''}<div><b style="font-size:22px">${esc(g.car)}　${esc(g.color)}</b><div class="num">${vehLine(g)}</div></div></div>
   <div class="scroll"><table class="staff"><thead><tr><th>叫了</th><th>料號</th><th>品名</th><th>數量</th><th style="text-align:right">單價</th><th style="text-align:right">總價</th></tr></thead><tbody>
   ${g.items.map((i, ii) => { const dk = gi + '|' + ii + '|' + i.pn; return `<tr><td><input type="checkbox" class="chk" data-k="${esc(dk)}" ${done[dk] ? 'checked' : ''} aria-label="已叫 ${esc(i.pn)}"></td><td class="pn">${esc(i.pn)}</td><td class="nm"><span class="alias">${esc(i.alias)}</span><div class="orig">${esc(i.name)}</div></td><td class="num" style="font-size:18px">${i.qty}</td>
@@ -75,7 +75,7 @@ function show(o, staff, techs) {
   });
   $('#cp').onclick = async () => {
     const t = o.groups.flatMap(g => g.items.map(i => i.pn + '\t' + i.qty)).join('\n'), m = $('#cpmsg'); m.hidden = false;
-    try { await navigator.clipboard.writeText(t); m.textContent = '已複製 ' + t.split('\n').length + ' 行（料號 Tab 數量），可以貼到提貨單。'; }
+    try { await navigator.clipboard.writeText(t); m.textContent = '已複製 ' + t.split('\n').length + ' 行。到 ymmis「訂單輸入」點書籤列的「帶入叫料單」，就會一列一列填好。'; }
     catch (e) { m.textContent = '這個瀏覽器不允許自動複製，請長按料號手動複製。'; }
   };
   if (!can) return;
