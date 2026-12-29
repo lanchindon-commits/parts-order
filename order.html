@@ -23,6 +23,10 @@
 .sum b{font-size:30px}
 .st{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:700;font-size:14px;background:var(--acc);color:#fff;margin-left:8px;vertical-align:middle}
 .st.ok{background:#1f8a4c}.st.wait{background:#8d9198}
+#slip .tickcol{width:44px;text-align:center}
+#slip .tick{display:inline-block;width:20px;height:20px;border:2px solid #111;border-radius:3px;vertical-align:middle}
+#slip .sign{display:flex;justify-content:flex-end;align-items:flex-end;gap:10px;margin-top:20px;padding-top:36px;font-size:16px;font-weight:700}
+#slip .sign i{width:260px;border-bottom:2px solid #111}
 #slip .total{text-align:right;font-size:20px;margin-top:10px;border-top:2px solid #111;padding-top:8px}
 </style>
 </head>
@@ -108,7 +112,19 @@ function show(o, staff, techs) {
   };
 }
 
-// 交貨單 PDF：車行、叫貨人、叫貨日期、叫料技師（車行找窗口用）、車型顏色、料號、品名、數量、單價、小計、總價
+// 換頁時不要把車型框、一列料（勾選框）或結尾（總價、備註、簽名欄）切成兩半：會跨頁的整塊推到下一頁
+function keepWhole(slip) {
+  const page = slip.offsetWidth * 297 / 210, top = slip.getBoundingClientRect().top;
+  for (const el of slip.querySelectorAll('.veh, .items tbody tr, .foot')) {
+    const b = el.getBoundingClientRect(), y = b.top - top, end = (Math.floor(y / page) + 1) * page;
+    if (b.bottom - top <= end - 24) continue;
+    const gap = end - y + 40, row = el.tagName === 'TR', sp = document.createElement(row ? 'tr' : 'div');
+    if (row) sp.innerHTML = `<td colspan="7" style="height:${gap}px;padding:0;border:0"></td>`; else sp.style.height = gap + 'px';
+    el.before(sp);
+  }
+}
+
+// 交貨單 PDF：點貨勾選框（印出來手寫打勾）、車行、叫貨人、叫貨日期、叫料技師（車行找窗口用）、車型顏色、料號、品名、數量、單價、小計、總價、點貨人簽名欄
 async function deliveryPdf(o, prices, technician) {
   let tot = 0;
   const today = fmt(new Date());
@@ -117,12 +133,14 @@ async function deliveryPdf(o, prices, technician) {
   <tr><td style="color:#555">叫貨日期</td><td>${esc(fmt(o.created_at))}</td><td style="color:#555">項數</td><td>${o.item_count} 項</td></tr>
   <tr><td style="color:#555">叫料技師</td><td colspan="3"><b>${esc(technician)}</b></td></tr></tbody></table>
   ${o.groups.map((g, gi) => `<div class="veh">${okImg(g.photo) ? `<img src="${esc(g.photo)}" crossorigin="anonymous" alt="" style="width:150px;flex:none;border-radius:6px;background:#fff">` : ''}<div><b>${esc(g.car)}　${esc(g.color)}</b>${vehLine(g)}</div></div>
-  <table><thead><tr><th>#</th><th>料號</th><th>產品名稱</th><th style="text-align:right">數量</th><th style="text-align:right">單價</th><th style="text-align:right">小計</th></tr></thead><tbody>
-  ${g.items.map((i, ii) => { const p = prices[gi][ii], s = p * i.qty; tot += s; return `<tr><td>${ii + 1}</td><td style="white-space:nowrap">${esc(i.pn)}</td><td>${esc(i.alias || i.name)}${i.alias && i.name && i.alias !== i.name ? `<div style="color:#777;font-size:11px">${esc(i.name)}</div>` : ''}</td><td style="text-align:right">${i.qty}</td><td style="text-align:right">${money(p)}</td><td style="text-align:right">${money(s)}</td></tr>`; }).join('')}</tbody></table>`).join('')}
-  <div class="total">總價　<b>${money(tot)}</b></div>
+  <table class="items"><thead><tr><th class="tickcol">點貨</th><th>#</th><th>料號</th><th>產品名稱</th><th style="text-align:right">數量</th><th style="text-align:right">單價</th><th style="text-align:right">小計</th></tr></thead><tbody>
+  ${g.items.map((i, ii) => { const p = prices[gi][ii], s = p * i.qty; tot += s; return `<tr><td class="tickcol"><span class="tick"></span></td><td>${ii + 1}</td><td style="white-space:nowrap">${esc(i.pn)}</td><td>${esc(i.alias || i.name)}${i.alias && i.name && i.alias !== i.name ? `<div style="color:#777;font-size:11px">${esc(i.name)}</div>` : ''}</td><td style="text-align:right">${i.qty}</td><td style="text-align:right">${money(p)}</td><td style="text-align:right">${money(s)}</td></tr>`; }).join('')}</tbody></table>`).join('')}
+  <div class="foot"><div class="total">總價　<b>${money(tot)}</b></div>
   ${o.note ? `<div style="margin-top:10px"><b>備註：</b>${esc(o.note)}</div>` : ''}
-  <div style="margin-top:28px;font-size:11px;color:#777">材料已完成預訂，貨到會再通知您。金旺昇車業有限公司為山葉機車授權經銷商，本系統僅供合作車行使用。</div></div>`;
+  <div class="sign"><span>點貨人簽名</span><i></i></div>
+  <div style="margin-top:28px;font-size:11px;color:#777">材料已完成預訂，貨到會再通知您。金旺昇車業有限公司為山葉機車授權經銷商，本系統僅供合作車行使用。</div></div></div>`;
   await Promise.all([...document.querySelectorAll('#slipbox img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+  keepWhole($('#slip'));
   const c = await html2canvas($('#slip'), { scale: 2, backgroundColor: '#fff', useCORS: true });
   const { jsPDF } = window.jspdf, pdf = new jsPDF('p', 'mm', 'a4'), W = 210, H = 297, ph = c.width * H / W;
   for (let y = 0, first = true; y < c.height; y += ph, first = false) {
