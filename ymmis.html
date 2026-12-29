@@ -27,7 +27,7 @@ h1{font-size:28px;margin:0 0 8px}h2{font-size:21px;margin:32px 0 8px}li{margin:6
 <li>在同一台電腦打開叫料單，按「複製全部料號＋數量」。</li>
 <li>打開 ymmis 的「訂單輸入」，先把系統公告關掉。</li>
 <li>點書籤列的「帶入叫料單」，再按「開始帶入」。瀏覽器第一次會問能不能讀剪貼簿，按允許。</li>
-<li>核對料號和數量，自己按「訂購」。這顆按鈕不會幫你送出訂單。</li>
+<li>核對料號、數量和備註（會填車行名字），自己按「訂購」。這顆按鈕不會幫你送出訂單。</li>
 </ol>
 <p class="note">如果帶到一半頁面重新整理，再點一次書籤就會接著帶，已經在單上的料號不會重複加。</p>
 <script>
@@ -41,7 +41,9 @@ function ymmisFill() {
   const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const rows = () => [...grid().rows].filter(r => r.querySelector('input.partNo'));
   const pnOf = r => r.querySelector('input.partNo').value;
-  const nameCol = () => { const i = [...grid().rows[0].cells].findIndex(c => c.textContent.replace(/\s/g, '') === '部品名稱'); return i < 0 ? 3 : i; };
+  const col = t => [...grid().rows[0].cells].findIndex(c => c.textContent.replace(/\s/g, '') === t);
+  const nameCol = () => { const i = col('部品名稱'); return i < 0 ? 3 : i; };
+  const noteOf = r => { const i = r ? col('備註') : -1; return i < 0 ? null : r.cells[i]?.querySelector('input[type="text"]:not(.hidden),input:not([type]),textarea') || null; };
   const nameOf = r => (r.cells[nameCol()] || {}).innerText?.trim() || '';
   const badText = () => norm([...D.querySelectorAll('table')].filter(t => t !== grid() && !t.contains(grid()) && /異常訊息/.test(t.textContent)).map(t => t.textContent).join(' '));
   const busy = () => {
@@ -51,14 +53,15 @@ function ymmisFill() {
   const until = async (f, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(30)) { const v = f(); if (v) return v; } return null; };
   const put = (el, v) => { el.focus(); el.value = v; for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, { bubbles: true })); el.blur(); };
   const parse = t => {
-    const m = new Map(), bad = [];
+    const m = new Map(), bad = []; let shop = '';
     for (const line of t.split(/\r?\n/)) {
       if (!line.trim()) continue;
+      if (/^車行\t/.test(line)) { shop = line.slice(3).trim(); continue; }
       const [pn, q, ...rest] = line.trim().split(/\s+/);
       if (rest.length || !/^[A-Z0-9-]{8,15}$/i.test(pn) || !/^[1-9]\d{0,3}$/.test(q || '')) { bad.push(line.trim().slice(0, 40)); continue; }
       const k = norm(pn), o = m.get(k); if (o) o.qty += +q; else m.set(k, { pn, k, qty: +q });
     }
-    return { items: [...m.values()], bad };
+    return { items: [...m.values()], bad, shop };
   };
 
   const box = D.createElement('div'); box.id = 'jws-fill';
@@ -68,7 +71,7 @@ function ymmisFill() {
   const ta = box.querySelector('textarea'), [go, close] = box.querySelectorAll('button'), out = box.querySelector('div');
   let stop = false;
   close.onclick = () => { stop = true; box.remove(); };
-  const count = () => { const p = parse(ta.value); out.textContent = p.items.length ? `讀到 ${p.items.length} 個料號。` + (p.bad.length ? `\n看不懂的行：\n${p.bad.join('\n')}` : '') : '還沒有料號。請先在叫料單按「複製全部料號＋數量」。'; };
+  const count = () => { const p = parse(ta.value); out.textContent = p.items.length ? `讀到 ${p.items.length} 個料號。` + (p.shop ? `\n備註會填：${p.shop}` : '\n沒有車行名字，備註不會填。') + (p.bad.length ? `\n看不懂的行：\n${p.bad.join('\n')}` : '') : '還沒有料號。請先在叫料單按「複製全部料號＋數量」。'; };
   ta.oninput = count;
   (async () => { try { ta.value = await navigator.clipboard.readText(); } catch (e) { ta.focus(); } count(); })();
 
@@ -82,10 +85,22 @@ function ymmisFill() {
     return false;
   };
 
+  // 備註填車行名字；原本已有別的內容就不蓋掉。回傳 true = 已是車行名字
+  const setNote = async (idx, shop) => {
+    const want = el => el.maxLength > 0 ? shop.slice(0, el.maxLength) : shop;
+    for (let n = 0; n < 3; n++) {
+      const el = noteOf(rows()[idx]); if (!el) return false;
+      if (el.value === want(el)) return true;
+      if (el.value.trim()) return false;
+      put(el, want(el)); await sleep(30); await until(() => !busy(), 8000);
+    }
+    const el = noteOf(rows()[idx]); return !!el && el.value === want(el);
+  };
+
   const run = async () => {
     const agree = $('#btnClauseAgree');
     if (agree && agree.getClientRects().length && getComputedStyle(agree).visibility !== 'hidden') { out.textContent = '請先看完系統公告並關掉，再按「開始帶入」。'; return; }
-    const { items, bad } = parse(ta.value);
+    const { items, bad, shop } = parse(ta.value);
     if (!items.length) { count(); return; }
     // 記在分頁裡：正在填哪一項、哪些已判定帶不進去、哪些被系統換成新料號（頁面重新整理後才能接著帶、不重複加）
     let S = {}; try { S = JSON.parse(sessionStorage.getItem(PEND) || '{}'); } catch (e) {}
@@ -139,6 +154,7 @@ function ymmisFill() {
       if (min > it.qty) warn.push(`${it.pn} 最低訂購量是 ${min}，叫料單是 ${it.qty}`);
       const qel = now.querySelector('input.ordQty');
       if (qel.value !== String(it.qty)) { put(qel, it.qty); await sleep(30); await until(() => !busy(), 8000); }
+      if (shop) await setNote(idx, shop);
       filled.push({ it, k: norm(pnOf(rows()[idx] || now)) });
       mark(null);
     }
@@ -150,6 +166,7 @@ function ymmisFill() {
       if (!r) { warn.push(`${it.pn} 沒有留在單上`); continue; }
       if (r.querySelector('input.ordQty').value !== String(it.qty) && !await setQty(idx, it.qty)) warn.push(`${it.pn} 數量沒有填成 ${it.qty}，請自己改`);
       else if (nameOf(rows()[idx])) ok.push(it.pn);
+      if (shop && !await setNote(idx, shop)) warn.push(`${it.pn} 備註沒有填成「${shop}」，請自己看一下`);
     }
     S.skip = {}; mark(null);
     go.disabled = false;
