@@ -112,10 +112,10 @@ function show(o, staff, techs) {
   };
 }
 
-// 換頁時不要把車型框、一列料（勾選框）、總價或簽名欄切成兩半：會跨頁的整塊推到下一頁
+// 換頁時不要把車型框、一列料（勾選框）或結尾（總價、備註、簽名欄）切成兩半：會跨頁的整塊推到下一頁
 function keepWhole(slip) {
   const page = slip.offsetWidth * 297 / 210, top = slip.getBoundingClientRect().top;
-  for (const el of slip.querySelectorAll('.veh, .items tbody tr, .total, .sign')) {
+  for (const el of slip.querySelectorAll('.veh, .items tbody tr, .foot')) {
     const b = el.getBoundingClientRect(), y = b.top - top, end = (Math.floor(y / page) + 1) * page;
     if (b.bottom - top <= end - 24) continue;
     const gap = end - y + 40, row = el.tagName === 'TR', sp = document.createElement(row ? 'tr' : 'div');
@@ -135,10 +135,10 @@ async function deliveryPdf(o, prices, technician) {
   ${o.groups.map((g, gi) => `<div class="veh">${okImg(g.photo) ? `<img src="${esc(g.photo)}" crossorigin="anonymous" alt="" style="width:150px;flex:none;border-radius:6px;background:#fff">` : ''}<div><b>${esc(g.car)}　${esc(g.color)}</b>${vehLine(g)}</div></div>
   <table class="items"><thead><tr><th class="tickcol">點貨</th><th>#</th><th>料號</th><th>產品名稱</th><th style="text-align:right">數量</th><th style="text-align:right">單價</th><th style="text-align:right">小計</th></tr></thead><tbody>
   ${g.items.map((i, ii) => { const p = prices[gi][ii], s = p * i.qty; tot += s; return `<tr><td class="tickcol"><span class="tick"></span></td><td>${ii + 1}</td><td style="white-space:nowrap">${esc(i.pn)}</td><td>${esc(i.alias || i.name)}${i.alias && i.name && i.alias !== i.name ? `<div style="color:#777;font-size:11px">${esc(i.name)}</div>` : ''}</td><td style="text-align:right">${i.qty}</td><td style="text-align:right">${money(p)}</td><td style="text-align:right">${money(s)}</td></tr>`; }).join('')}</tbody></table>`).join('')}
-  <div class="total">總價　<b>${money(tot)}</b></div>
+  <div class="foot"><div class="total">總價　<b>${money(tot)}</b></div>
   ${o.note ? `<div style="margin-top:10px"><b>備註：</b>${esc(o.note)}</div>` : ''}
   <div class="sign"><span>點貨人簽名</span><i></i></div>
-  <div style="margin-top:28px;font-size:11px;color:#777">材料已完成預訂，貨到會再通知您。金旺昇車業有限公司為山葉機車授權經銷商，本系統僅供合作車行使用。</div></div>`;
+  <div style="margin-top:28px;font-size:11px;color:#777">材料已完成預訂，貨到會再通知您。金旺昇車業有限公司為山葉機車授權經銷商，本系統僅供合作車行使用。</div></div></div>`;
   await Promise.all([...document.querySelectorAll('#slipbox img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
   keepWhole($('#slip'));
   const c = await html2canvas($('#slip'), { scale: 2, backgroundColor: '#fff', useCORS: true });
