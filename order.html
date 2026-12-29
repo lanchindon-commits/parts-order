@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>叫料單｜金旺昇</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=202612281030">
+<link rel="stylesheet" href="app.css?v=202612292110">
 <style>
 .price{width:96px;min-height:40px;font:inherit;font-size:17px;text-align:right;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .staff .pn{font-size:15px;white-space:nowrap}
@@ -36,9 +36,10 @@
 <div id="slipbox"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="common.js?v=202612281030"></script>
+<script src="common.js?v=202612292110"></script>
 <script>
-{
+// 整支包成函式，不要改回只用 { }：iOS 17.3 以前的 Safari 會找不到區塊裡的變數（Can't find variable: $），舊 iPhone 全部打不開
+(() => {
 const $ = s => document.querySelector(s), a = $('#app');
 const q = new URLSearchParams(location.search), id = q.get('id') || '', k = q.get('k') || '';
 const KEY = 'done-' + id;
@@ -156,7 +157,7 @@ async function deliveryPdf(o, prices, technician) {
   return pdf.output('datauristring').split(',')[1];
 }
 load();
-}
+})();
 </script>
 </body>
 </html>

@@ -1,4 +1,5 @@
-{
+// 整支包成函式，不要改回只用 { }：iOS 17.3 以前的 Safari 會找不到區塊裡的變數（Can't find variable: $），舊 iPhone 全部打不開
+(() => {
 const $ = s => document.querySelector(s);
 let AUTH = {};               // { access_token } 或 { dev_key }
 let IDX = [], FORMS = {};    // 目錄清單、已載入的生產形式
@@ -353,4 +354,4 @@ async function handleAct() {
 
 $('#viewcart').onclick = review; $('#send').onclick = review;
 boot().catch(e => { $('#app').innerHTML = `<div class="center"><h1>無法登入</h1><p class="lead">請從金旺昇 LINE 官方帳號的選單打開叫料系統。</p><p class="note">${esc(e.code || e.message)}</p></div>`; });
-}
+})();
