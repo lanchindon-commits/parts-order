@@ -78,8 +78,11 @@ function show(o, staff, techs) {
     done[c.dataset.k] = c.checked; try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) {}
   });
   $('#cp').onclick = async () => {
-    const t = o.groups.flatMap(g => g.items.map(i => i.pn + '\t' + i.qty)).join('\n'), m = $('#cpmsg'); m.hidden = false;
-    try { await navigator.clipboard.writeText(t); m.textContent = '已複製 ' + t.split('\n').length + ' 行。到 ymmis「訂單輸入」點書籤列的「帶入叫料單」，就會一列一列填好。'; }
+    const n = o.groups.flatMap(g => g.items.map(i => i.pn + '\t' + i.qty)), m = $('#cpmsg');
+    const one = v => String(v || '').replace(/\s+/g, ' ').trim(), who = one($('#tech') ? $('#tech').value : o.technician);
+    // 前兩行給「帶入叫料單」書籤用：車行填 ymmis 車牌欄、技師填備註欄
+    const t = ['車行\t' + one(o.shop_name), ...(who ? ['技師\t' + who] : []), ...n].join('\n'); m.hidden = false;
+    try { await navigator.clipboard.writeText(t); m.textContent = '已複製 ' + n.length + ' 個料號' + (who ? `、車行名字和叫料技師 ${who}。到 ymmis「訂單輸入」點書籤列的「帶入叫料單」，就會一列一列填好。` : '和車行名字。還沒選叫料技師，備註欄會空白；要填的話，先在下面選好技師再複製一次。'); }
     catch (e) { m.textContent = '這個瀏覽器不允許自動複製，請長按料號手動複製。'; }
   };
   if (!can) return;
