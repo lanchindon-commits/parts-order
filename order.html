@@ -51,6 +51,9 @@ const okImg = u => u && /^https:\/\/[a-z0-9.]+supabase\.co\//.test(u);
 const vehLine = g => `${esc(g.code)}・${esc(g.id)}・${esc(g.year)} 年式・${esc(g.ccode ? '色碼 ' + g.ccode : '色別 ' + (g.ck || ''))}`;
 const ST = { 待確認: ['車行還沒按確認', 'wait'], 已取消: ['車行已刪單', 'wait'], 待叫料: ['待叫料', ''], 已預訂: ['已回覆交貨單', 'ok'] };
 
+let waitPrice = false, takePrice = null; // 按過複製後，切回這頁時自動收 ymmis 的價格
+window.addEventListener('focus', () => { if (waitPrice && takePrice) takePrice(true); });
+
 function load() {
   return api({ action: 'order', id, k }).then(({ order: o, staff, technicians }) => show(o, staff, technicians || []))
     .catch(() => { a.innerHTML = '<h1>找不到叫料單</h1><p class="lead">這張叫料單不存在，或已超過 30 天保存期限。</p>'; });
@@ -62,7 +65,7 @@ function show(o, staff, techs) {
   a.innerHTML = `<h1>叫料單 ${esc(o.order_no)}<span class="st ${st[1]}">${esc(st[0])}</span></h1>
   <p class="lead">${esc(o.shop_name)}・叫貨人 ${esc(o.line_name)}・${esc(fmt(o.created_at))}・共 ${o.item_count} 項${o.technician ? `・叫料技師 ${esc(o.technician)}` : ''}</p>
   ${o.note ? `<p class="confirm">${esc(o.note)}</p>` : ''}
-  <div class="acts" style="justify-content:flex-start"><button class="btn" id="cp">複製全部料號＋數量</button>${o.delivery_pdf && okImg(o.delivery_pdf) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.delivery_pdf)}">交貨單 PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>${staff ? '<p class="ph"><a href="ymmis.html" target="_blank" rel="noopener">安裝「帶入叫料單」按鈕（每台電腦裝一次）</a></p>' : ''}
+  <div class="acts" style="justify-content:flex-start"><button class="btn" id="cp">複製全部料號＋數量</button>${can ? '<button class="btn" id="pp">貼上 ymmis 價格</button>' : ''}${o.delivery_pdf && okImg(o.delivery_pdf) ? `<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${esc(o.delivery_pdf)}">交貨單 PDF</a>` : ''}</div><p class="note" id="cpmsg" hidden></p>${staff ? '<p class="ph"><a href="ymmis.html" target="_blank" rel="noopener">安裝「帶入叫料單」按鈕（每台電腦裝一次）</a></p>' : ''}
   ${o.groups.map((g, gi) => `<div class="veh" style="display:flex;gap:16px;align-items:center;border:3px solid var(--acc);border-radius:10px;padding:10px 14px;margin:20px 0 8px">${okImg(g.photo) ? `<img src="${esc(g.photo)}" alt="車色照片" style="width:150px;flex:none;border-radius:8px;background:#fff">` : ''}<div><b style="font-size:22px">${esc(g.car)}　${esc(g.color)}</b><div class="num">${vehLine(g)}</div></div></div>
   <div class="scroll"><table class="staff"><thead><tr><th>叫了</th><th>料號</th><th>品名</th><th>數量</th><th style="text-align:right">單價</th><th style="text-align:right">總價</th></tr></thead><tbody>
   ${g.items.map((i, ii) => { const dk = gi + '|' + ii + '|' + i.pn; return `<tr><td><input type="checkbox" class="chk" data-k="${esc(dk)}" ${done[dk] ? 'checked' : ''} aria-label="已叫 ${esc(i.pn)}"></td><td class="pn">${esc(i.pn)}</td><td class="nm"><span class="alias">${esc(i.alias)}</span><div class="orig">${esc(i.name)}</div></td><td class="num" style="font-size:18px">${i.qty}</td>
@@ -81,11 +84,12 @@ function show(o, staff, techs) {
   $('#cp').onclick = async () => {
     const n = o.groups.flatMap(g => g.items.map(i => i.pn + '\t' + i.qty)), m = $('#cpmsg');
     const one = v => String(v || '').replace(/\s+/g, ' ').trim(), who = one($('#tech') ? $('#tech').value : o.technician);
-    // 前兩行給「帶入叫料單」書籤用：車行填 ymmis 車牌欄、技師填備註欄
-    const t = ['車行\t' + one(o.shop_name), ...(who ? ['技師\t' + who] : []), ...n].join('\n'); m.hidden = false;
-    try { await navigator.clipboard.writeText(t); m.textContent = '已複製 ' + n.length + ' 個料號' + (who ? `、車行名字和叫料技師 ${who}。到 ymmis「訂單輸入」點書籤列的「帶入叫料單」，就會一列一列填好。` : '和車行名字。還沒選叫料技師，備註欄會空白；要填的話，先在下面選好技師再複製一次。'); }
+    // 前幾行給「帶入叫料單」書籤用：車行填 ymmis 車牌欄、技師填備註欄；單號用來確認價格帶回同一張單
+    const t = ['單號\t' + o.order_no, '車行\t' + one(o.shop_name), ...(who ? ['技師\t' + who] : []), ...n].join('\n'); m.hidden = false;
+    try { await navigator.clipboard.writeText(t); waitPrice = can; m.textContent = '已複製 ' + n.length + ' 個料號' + (who ? `、車行名字和叫料技師 ${who}。到 ymmis「訂單輸入」點書籤列的「帶入叫料單」，就會一列一列填好。` : '和車行名字。還沒選叫料技師，備註欄會空白；要填的話，先在下面選好技師再複製一次。'); }
     catch (e) { m.textContent = '這個瀏覽器不允許自動複製，請長按料號手動複製。'; }
   };
+  takePrice = null;
   if (!can) return;
   const ins = [...a.querySelectorAll('.price')];
   const val = el => { const t = el.value.replace(/[,\s$]/g, ''); return t === '' || !/^\d+(\.\d+)?$/.test(t) ? null : Math.round(+t); };
@@ -96,6 +100,27 @@ function show(o, staff, techs) {
   };
   ins.forEach(el => el.oninput = () => { el.classList.remove('bad'); recalc(); });
   recalc();
+  // 收「帶入叫料單」書籤複製的建議售價：只填空白的單價，已填的不蓋掉；auto = 切回頁面時自動試，不符合就不出聲
+  takePrice = async auto => {
+    const m = $('#cpmsg'), say = t => { m.hidden = false; m.textContent = t; };
+    let t = '';
+    try { t = await navigator.clipboard.readText(); }
+    catch (e) { say('瀏覽器沒有允許讀取剪貼簿，價格沒有填。請按「貼上 ymmis 價格」並選擇允許。'); return; }
+    const [head, ...lines] = t.split(/\r?\n/), no = (/^叫料單價格\t(\S+)/.exec(head) || [])[1];
+    if (!no) { if (!auto) say('剪貼簿裡沒有價格。請先在 ymmis 用書籤帶入，完成後再回來按一次。'); return; }
+    if (no !== String(o.order_no)) { say(`剪貼簿裡是叫料單 ${no} 的價格，不是這一張，沒有填。`); return; }
+    const map = new Map(lines.map(l => l.split('\t')).filter(c => /^\d+(\.\d+)?$/.test(c[1] || '')).map(c => [c[0], Math.round(+c[1])]));
+    let n = 0; const kept = [], none = [];
+    for (const el of ins) {
+      const pn = o.groups[+el.dataset.g].items[+el.dataset.i].pn, p = map.get(pn);
+      if (p == null) { if (val(el) == null) none.push(pn); }
+      else if (el.value.trim() === '') { el.value = p; el.classList.remove('bad'); n++; }
+      else if (val(el) !== p) kept.push(`${pn}（ymmis ${money(p)}）`);
+    }
+    waitPrice = false; recalc();
+    say(`已填入 ${n} 項單價，請核對後再送出。` + (kept.length ? ` 原本已填、沒有改：${kept.join('、')}。` : '') + (none.length ? ` 沒有價格、請自己填：${none.join('、')}。` : ''));
+  };
+  $('#pp').onclick = () => takePrice(false);
   const tech = $('#tech');
   tech.onchange = () => tech.classList.remove('bad');
   $('#send').onclick = async () => {
